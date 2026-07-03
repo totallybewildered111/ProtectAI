@@ -1,0 +1,726 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ProtectAI 单文件演示 Demo</title>
+    <style>
+        :root {
+            --bg: #07111f;
+            --panel: rgba(15, 28, 48, 0.88);
+            --panel-strong: #101b2d;
+            --line: rgba(115, 179, 255, 0.24);
+            --text: #edf6ff;
+            --muted: #9fb1c9;
+            --cyan: #38d8ff;
+            --mint: #68ffc5;
+            --amber: #ffd166;
+            --danger: #ff8198;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            min-height: 100vh;
+            font-family: Arial, "Microsoft YaHei", sans-serif;
+            color: var(--text);
+            background:
+                linear-gradient(130deg, rgba(56, 216, 255, 0.12), transparent 35%),
+                linear-gradient(230deg, rgba(104, 255, 197, 0.10), transparent 35%),
+                var(--bg);
+        }
+
+        body::before {
+            content: "";
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            background-image:
+                linear-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
+            background-size: 34px 34px;
+            mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.72), transparent 80%);
+        }
+
+        .page {
+            position: relative;
+            width: min(1180px, calc(100% - 32px));
+            margin: 0 auto;
+            padding: 30px 0 48px;
+        }
+
+        .hero {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) auto;
+            gap: 20px;
+            align-items: end;
+            margin-bottom: 22px;
+        }
+
+        .hero h1 {
+            margin: 0;
+            font-size: clamp(36px, 7vw, 72px);
+            line-height: 1;
+            letter-spacing: 0;
+        }
+
+        .hero p {
+            max-width: 720px;
+            margin: 14px 0 0;
+            color: var(--muted);
+            font-size: 17px;
+            line-height: 1.8;
+        }
+
+        .badge {
+            justify-self: end;
+            border: 1px solid var(--line);
+            border-radius: 999px;
+            padding: 10px 14px;
+            color: var(--mint);
+            background: rgba(104, 255, 197, 0.08);
+            white-space: nowrap;
+        }
+
+        .panel {
+            background: var(--panel);
+            border: 1px solid var(--line);
+            border-radius: 8px;
+            box-shadow: 0 24px 60px rgba(0, 0, 0, 0.3);
+            backdrop-filter: blur(18px);
+        }
+
+        .demo {
+            display: grid;
+            grid-template-columns: 340px minmax(0, 1fr);
+            gap: 18px;
+            align-items: start;
+        }
+
+        .controls {
+            padding: 20px;
+            position: sticky;
+            top: 18px;
+        }
+
+        h2,
+        h3 {
+            margin: 0 0 14px;
+            font-size: 19px;
+        }
+
+        .drop-zone {
+            min-height: 172px;
+            display: grid;
+            place-items: center;
+            padding: 18px;
+            border: 1px dashed rgba(56, 216, 255, 0.6);
+            border-radius: 8px;
+            background: rgba(56, 216, 255, 0.07);
+            text-align: center;
+            cursor: pointer;
+            transition: background 0.18s ease, border-color 0.18s ease;
+        }
+
+        .drop-zone:hover,
+        .drop-zone.dragging {
+            background: rgba(104, 255, 197, 0.09);
+            border-color: var(--mint);
+        }
+
+        .drop-zone input {
+            display: none;
+        }
+
+        .plus {
+            width: 54px;
+            height: 54px;
+            display: grid;
+            place-items: center;
+            margin: 0 auto 12px;
+            border: 1px solid rgba(56, 216, 255, 0.62);
+            border-radius: 50%;
+            color: var(--cyan);
+            font-size: 30px;
+        }
+
+        .drop-zone strong {
+            display: block;
+            margin-bottom: 6px;
+            font-size: 16px;
+        }
+
+        .drop-zone span,
+        .muted {
+            color: var(--muted);
+            font-size: 13px;
+            line-height: 1.7;
+        }
+
+        .field {
+            margin-top: 20px;
+        }
+
+        .field-title {
+            margin-bottom: 10px;
+            color: var(--muted);
+            font-size: 14px;
+        }
+
+        .strengths {
+            display: grid;
+            gap: 10px;
+        }
+
+        .strengths input {
+            position: absolute;
+            opacity: 0;
+        }
+
+        .strength-card {
+            display: block;
+            padding: 13px 14px;
+            border: 1px solid var(--line);
+            border-radius: 8px;
+            background: rgba(255, 255, 255, 0.035);
+            cursor: pointer;
+        }
+
+        .strength-card b {
+            display: block;
+            margin-bottom: 4px;
+            font-size: 15px;
+        }
+
+        .strength-card span {
+            color: var(--muted);
+            font-size: 12px;
+            line-height: 1.6;
+        }
+
+        .strengths input:checked + .strength-card {
+            border-color: var(--cyan);
+            background: rgba(56, 216, 255, 0.12);
+        }
+
+        .button {
+            width: 100%;
+            display: block;
+            margin-top: 20px;
+            border: 0;
+            border-radius: 8px;
+            padding: 14px 16px;
+            color: #06111f;
+            background: linear-gradient(90deg, var(--cyan), var(--mint));
+            font-weight: 700;
+            font-size: 15px;
+            text-align: center;
+            text-decoration: none;
+            cursor: pointer;
+        }
+
+        .button:disabled {
+            cursor: not-allowed;
+            opacity: 0.55;
+        }
+
+        #downloadButton {
+            display: none;
+            margin-top: 12px;
+        }
+
+        .status {
+            min-height: 22px;
+            margin-top: 12px;
+            color: var(--muted);
+            font-size: 13px;
+        }
+
+        .status.error {
+            color: var(--danger);
+        }
+
+        .viewer {
+            padding: 20px;
+        }
+
+        .compare {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 16px;
+        }
+
+        .image-card {
+            min-height: 372px;
+            border: 1px solid var(--line);
+            border-radius: 8px;
+            background: rgba(255, 255, 255, 0.035);
+            overflow: hidden;
+        }
+
+        .image-card header {
+            padding: 12px 14px;
+            border-bottom: 1px solid var(--line);
+            color: var(--muted);
+            font-size: 14px;
+        }
+
+        .stage {
+            min-height: 320px;
+            display: grid;
+            place-items: center;
+            padding: 12px;
+        }
+
+        .stage img,
+        .stage canvas {
+            display: none;
+            width: 100%;
+            max-height: 540px;
+            object-fit: contain;
+            border-radius: 6px;
+        }
+
+        .empty {
+            padding: 20px;
+            color: var(--muted);
+            text-align: center;
+            line-height: 1.8;
+        }
+
+        .stats {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 12px;
+            margin-top: 16px;
+        }
+
+        .stat {
+            padding: 14px;
+            border: 1px solid var(--line);
+            border-radius: 8px;
+            background: rgba(255, 255, 255, 0.035);
+        }
+
+        .stat span {
+            display: block;
+            color: var(--muted);
+            font-size: 12px;
+        }
+
+        .stat b {
+            display: block;
+            margin-top: 6px;
+            color: var(--mint);
+            font-size: 18px;
+        }
+
+        .content-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 18px;
+            margin-top: 18px;
+        }
+
+        .info {
+            padding: 20px;
+        }
+
+        .info p,
+        .info li {
+            color: var(--muted);
+            font-size: 14px;
+            line-height: 1.85;
+        }
+
+        .info ul,
+        .flow {
+            margin: 0;
+            padding-left: 20px;
+        }
+
+        .notice {
+            border-color: rgba(255, 209, 102, 0.36);
+            background: rgba(255, 209, 102, 0.075);
+        }
+
+        .notice h3 {
+            color: var(--amber);
+        }
+
+        @media (max-width: 900px) {
+            .hero,
+            .demo,
+            .compare,
+            .stats,
+            .content-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .badge {
+                justify-self: start;
+            }
+
+            .controls {
+                position: static;
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <div class="page">
+        <section class="hero">
+            <div>
+                <h1>ProtectAI</h1>
+                <p>一个不依赖后端的单文件演示 Demo。上传本地图片后，浏览器会使用 Canvas 模拟生成带有轻微噪声、版权水印和半透明提示层的保护版图片。</p>
+            </div>
+            <div class="badge">TRAE AI 创造力大赛 · 离线 Demo</div>
+        </section>
+
+        <main class="demo">
+            <aside class="panel controls">
+                <h2>图片保护工具</h2>
+                <label class="drop-zone" id="dropZone">
+                    <input type="file" id="fileInput" accept="image/*">
+                    <div>
+                        <div class="plus">+</div>
+                        <strong id="uploadTitle">选择或拖拽图片</strong>
+                        <span id="fileInfo">双击 index.html 即可本地运行</span>
+                    </div>
+                </label>
+
+                <div class="field">
+                    <div class="field-title">保护强度</div>
+                    <div class="strengths">
+                        <label>
+                            <input type="radio" name="strength" value="light">
+                            <span class="strength-card">
+                                <b>轻度</b>
+                                <span>更接近原图，适合公开作品展示。</span>
+                            </span>
+                        </label>
+                        <label>
+                            <input type="radio" name="strength" value="standard" checked>
+                            <span class="strength-card">
+                                <b>标准</b>
+                                <span>平衡视觉质量、版权提示和干扰效果。</span>
+                            </span>
+                        </label>
+                        <label>
+                            <input type="radio" name="strength" value="strong">
+                            <span class="strength-card">
+                                <b>强保护</b>
+                                <span>水印与提示层更明显，适合高风险发布。</span>
+                            </span>
+                        </label>
+                    </div>
+                </div>
+
+                <button class="button" id="generateButton" disabled>生成保护图</button>
+                <a class="button" id="downloadButton" download="protectai-protected.png">下载保护图</a>
+                <div class="status" id="status">请先上传一张图片。</div>
+            </aside>
+
+            <section class="panel viewer">
+                <h2>原图与保护图对比</h2>
+                <div class="compare">
+                    <article class="image-card">
+                        <header>原图预览</header>
+                        <div class="stage">
+                            <img id="originalImage" alt="原图预览">
+                            <div class="empty" id="originalEmpty">上传后显示原图</div>
+                        </div>
+                    </article>
+                    <article class="image-card">
+                        <header>Canvas 保护版</header>
+                        <div class="stage">
+                            <canvas id="protectedCanvas"></canvas>
+                            <div class="empty" id="protectedEmpty">点击生成后显示保护图</div>
+                        </div>
+                    </article>
+                </div>
+
+                <div class="stats">
+                    <div class="stat">
+                        <span>运行方式</span>
+                        <b>纯前端</b>
+                    </div>
+                    <div class="stat">
+                        <span>当前强度</span>
+                        <b id="modeStat">标准</b>
+                    </div>
+                    <div class="stat">
+                        <span>输出状态</span>
+                        <b id="stateStat">待生成</b>
+                    </div>
+                </div>
+            </section>
+        </main>
+
+        <section class="content-grid">
+            <article class="panel info">
+                <h3>项目介绍</h3>
+                <p>ProtectAI 面向摄影师、插画师、设计师、自媒体创作者和学生作品集用户，提供一个发布前的图片保护流程演示。该单文件版适合比赛初赛、路演和离线展示，不需要安装 Python 或启动服务器。</p>
+            </article>
+            <article class="panel info">
+                <h3>目标用户</h3>
+                <ul>
+                    <li>摄影、插画、设计等原创图片创作者。</li>
+                    <li>需要公开展示作品集的学生和求职者。</li>
+                    <li>需要发布封面图、海报图的自媒体用户。</li>
+                    <li>希望提升版权保护意识的普通图片发布者。</li>
+                </ul>
+            </article>
+            <article class="panel info">
+                <h3>使用流程</h3>
+                <ol class="flow">
+                    <li>双击打开 index.html。</li>
+                    <li>上传或拖拽一张本地图片。</li>
+                    <li>选择轻度、标准或强保护。</li>
+                    <li>点击生成保护图。</li>
+                    <li>对比原图和保护图，并下载结果。</li>
+                </ol>
+            </article>
+            <article class="panel info notice">
+                <h3>保护声明</h3>
+                <p>本 Demo 使用 Canvas 模拟轻量保护效果，包含噪声、版权水印和半透明提示层。它不能保证彻底阻止图片盗用或 AI 绘画模型训练，但可以作为发布前基础防护、版权提示和比赛演示原型。</p>
+            </article>
+        </section>
+    </div>
+
+    <script>
+        const fileInput = document.getElementById("fileInput");
+        const dropZone = document.getElementById("dropZone");
+        const uploadTitle = document.getElementById("uploadTitle");
+        const fileInfo = document.getElementById("fileInfo");
+        const generateButton = document.getElementById("generateButton");
+        const downloadButton = document.getElementById("downloadButton");
+        const statusBox = document.getElementById("status");
+        const originalImage = document.getElementById("originalImage");
+        const originalEmpty = document.getElementById("originalEmpty");
+        const protectedCanvas = document.getElementById("protectedCanvas");
+        const protectedEmpty = document.getElementById("protectedEmpty");
+        const modeStat = document.getElementById("modeStat");
+        const stateStat = document.getElementById("stateStat");
+
+        const strengthMap = {
+            light: {
+                label: "轻度",
+                noise: 7,
+                overlay: 0.08,
+                watermark: 0.18,
+                grid: 0.05
+            },
+            standard: {
+                label: "标准",
+                noise: 13,
+                overlay: 0.13,
+                watermark: 0.25,
+                grid: 0.08
+            },
+            strong: {
+                label: "强保护",
+                noise: 22,
+                overlay: 0.20,
+                watermark: 0.34,
+                grid: 0.12
+            }
+        };
+
+        let selectedFile = null;
+        let imageObject = null;
+        let originalUrl = "";
+        let downloadUrl = "";
+
+        function setStatus(message, isError = false) {
+            statusBox.textContent = message;
+            statusBox.classList.toggle("error", isError);
+        }
+
+        function clearProtected() {
+            protectedCanvas.style.display = "none";
+            protectedEmpty.style.display = "block";
+            downloadButton.style.display = "none";
+            stateStat.textContent = "待生成";
+
+            if (downloadUrl) {
+                URL.revokeObjectURL(downloadUrl);
+                downloadUrl = "";
+            }
+        }
+
+        function loadFile(file) {
+            if (!file || !file.type.startsWith("image/")) {
+                setStatus("请上传有效的图片文件。", true);
+                return;
+            }
+
+            selectedFile = file;
+            clearProtected();
+
+            if (originalUrl) {
+                URL.revokeObjectURL(originalUrl);
+            }
+
+            originalUrl = URL.createObjectURL(file);
+            imageObject = new Image();
+            imageObject.onload = () => {
+                originalImage.src = originalUrl;
+                originalImage.style.display = "block";
+                originalEmpty.style.display = "none";
+                generateButton.disabled = false;
+                uploadTitle.textContent = file.name;
+                fileInfo.textContent = `${(file.size / 1024 / 1024).toFixed(2)} MB`;
+                setStatus("图片已加载，可选择强度并生成保护图。");
+            };
+            imageObject.onerror = () => {
+                setStatus("图片加载失败，请更换文件重试。", true);
+            };
+            imageObject.src = originalUrl;
+        }
+
+        function randomNoise(range) {
+            return (Math.random() - 0.5) * range;
+        }
+
+        function drawProtectedImage() {
+            if (!imageObject) {
+                setStatus("请先上传一张图片。", true);
+                return;
+            }
+
+            const selectedStrength = document.querySelector("input[name='strength']:checked").value;
+            const config = strengthMap[selectedStrength];
+            const canvas = protectedCanvas;
+            const ctx = canvas.getContext("2d", { willReadFrequently: true });
+
+            const maxSide = 1800;
+            const scale = Math.min(1, maxSide / Math.max(imageObject.naturalWidth, imageObject.naturalHeight));
+            canvas.width = Math.round(imageObject.naturalWidth * scale);
+            canvas.height = Math.round(imageObject.naturalHeight * scale);
+
+            ctx.drawImage(imageObject, 0, 0, canvas.width, canvas.height);
+
+            const frame = ctx.getImageData(0, 0, canvas.width, canvas.height);
+            const data = frame.data;
+            for (let i = 0; i < data.length; i += 4) {
+                const n = randomNoise(config.noise);
+                data[i] = Math.max(0, Math.min(255, data[i] + n));
+                data[i + 1] = Math.max(0, Math.min(255, data[i + 1] + n * 0.7));
+                data[i + 2] = Math.max(0, Math.min(255, data[i + 2] - n * 0.45));
+            }
+            ctx.putImageData(frame, 0, 0);
+
+            const gradient = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
+            gradient.addColorStop(0, `rgba(56, 216, 255, ${config.overlay})`);
+            gradient.addColorStop(0.58, "rgba(255, 255, 255, 0)");
+            gradient.addColorStop(1, `rgba(104, 255, 197, ${config.overlay})`);
+            ctx.fillStyle = gradient;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            ctx.save();
+            ctx.globalAlpha = config.grid;
+            ctx.strokeStyle = "#ffffff";
+            ctx.lineWidth = 1;
+            const step = Math.max(28, Math.round(Math.min(canvas.width, canvas.height) / 16));
+            for (let x = 0; x <= canvas.width; x += step) {
+                ctx.beginPath();
+                ctx.moveTo(x, 0);
+                ctx.lineTo(x, canvas.height);
+                ctx.stroke();
+            }
+            for (let y = 0; y <= canvas.height; y += step) {
+                ctx.beginPath();
+                ctx.moveTo(0, y);
+                ctx.lineTo(canvas.width, y);
+                ctx.stroke();
+            }
+            ctx.restore();
+
+            ctx.save();
+            ctx.translate(canvas.width / 2, canvas.height / 2);
+            ctx.rotate(-Math.PI / 8);
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.font = `700 ${Math.max(28, Math.round(canvas.width / 18))}px Arial`;
+            ctx.fillStyle = `rgba(255, 255, 255, ${config.watermark})`;
+            ctx.strokeStyle = "rgba(8, 17, 31, 0.24)";
+            ctx.lineWidth = Math.max(2, Math.round(canvas.width / 360));
+            ctx.strokeText("ProtectAI 版权保护", 0, 0);
+            ctx.fillText("ProtectAI 版权保护", 0, 0);
+            ctx.restore();
+
+            ctx.save();
+            const barHeight = Math.max(48, Math.round(canvas.height * 0.085));
+            ctx.fillStyle = "rgba(7, 17, 31, 0.58)";
+            ctx.fillRect(0, canvas.height - barHeight, canvas.width, barHeight);
+            ctx.fillStyle = "rgba(237, 246, 255, 0.92)";
+            ctx.font = `600 ${Math.max(16, Math.round(barHeight * 0.34))}px Arial`;
+            ctx.textAlign = "left";
+            ctx.textBaseline = "middle";
+            ctx.fillText(`ProtectAI ${config.label}保护 · 发布前防护演示`, Math.max(18, canvas.width * 0.025), canvas.height - barHeight / 2);
+            ctx.restore();
+
+            canvas.style.display = "block";
+            protectedEmpty.style.display = "none";
+
+            canvas.toBlob((blob) => {
+                if (!blob) {
+                    setStatus("下载图生成失败，请重试。", true);
+                    return;
+                }
+
+                if (downloadUrl) {
+                    URL.revokeObjectURL(downloadUrl);
+                }
+                downloadUrl = URL.createObjectURL(blob);
+                downloadButton.href = downloadUrl;
+                const safeName = selectedFile ? selectedFile.name.replace(/\.[^.]+$/, "") : "image";
+                downloadButton.download = `ProtectAI_${config.label}_${safeName}.png`;
+                downloadButton.style.display = "block";
+                stateStat.textContent = "已生成";
+                setStatus("保护图已生成，可对比查看并下载。");
+            }, "image/png");
+        }
+
+        fileInput.addEventListener("change", () => loadFile(fileInput.files[0]));
+
+        dropZone.addEventListener("dragover", (event) => {
+            event.preventDefault();
+            dropZone.classList.add("dragging");
+        });
+
+        dropZone.addEventListener("dragleave", () => {
+            dropZone.classList.remove("dragging");
+        });
+
+        dropZone.addEventListener("drop", (event) => {
+            event.preventDefault();
+            dropZone.classList.remove("dragging");
+            loadFile(event.dataTransfer.files[0]);
+        });
+
+        document.querySelectorAll("input[name='strength']").forEach((radio) => {
+            radio.addEventListener("change", () => {
+                modeStat.textContent = strengthMap[radio.value].label;
+                if (imageObject) {
+                    clearProtected();
+                    setStatus("强度已切换，请重新生成保护图。");
+                }
+            });
+        });
+
+        generateButton.addEventListener("click", () => {
+            stateStat.textContent = "处理中";
+            setStatus("正在使用 Canvas 生成保护图...");
+            window.requestAnimationFrame(drawProtectedImage);
+        });
+    </script>
+</body>
+
+</html>

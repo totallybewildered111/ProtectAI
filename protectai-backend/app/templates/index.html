@@ -1,0 +1,812 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ProtectAI - TRAE AI 创造力大赛 Demo</title>
+    <style>
+        :root {
+            --bg: #08111f;
+            --panel: rgba(15, 27, 46, 0.82);
+            --panel-solid: #101b2d;
+            --line: rgba(133, 180, 255, 0.22);
+            --text: #eef5ff;
+            --muted: #9fb0c7;
+            --cyan: #35d6ff;
+            --green: #6fffc2;
+            --amber: #ffd166;
+            --danger: #ff7a90;
+            --shadow: rgba(0, 0, 0, 0.32);
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            min-height: 100vh;
+            font-family: Arial, "Microsoft YaHei", sans-serif;
+            color: var(--text);
+            background:
+                linear-gradient(120deg, rgba(53, 214, 255, 0.12), transparent 35%),
+                linear-gradient(220deg, rgba(111, 255, 194, 0.10), transparent 34%),
+                var(--bg);
+        }
+
+        body::before {
+            content: "";
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            background-image:
+                linear-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
+            background-size: 36px 36px;
+            mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.7), transparent 78%);
+        }
+
+        .shell {
+            width: min(1180px, calc(100% - 32px));
+            margin: 0 auto;
+            padding: 32px 0 44px;
+        }
+
+        header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 18px;
+            margin-bottom: 28px;
+        }
+
+        .brand {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        .brand h1 {
+            margin: 0;
+            font-size: clamp(32px, 6vw, 64px);
+            line-height: 1;
+            letter-spacing: 0;
+        }
+
+        .brand p {
+            margin: 0;
+            color: var(--muted);
+            font-size: 16px;
+        }
+
+        .tag {
+            border: 1px solid var(--line);
+            border-radius: 999px;
+            color: var(--green);
+            padding: 10px 14px;
+            background: rgba(111, 255, 194, 0.08);
+            white-space: nowrap;
+        }
+
+        .workspace {
+            display: grid;
+            grid-template-columns: 360px minmax(0, 1fr);
+            gap: 20px;
+            align-items: start;
+        }
+
+        .panel {
+            background: var(--panel);
+            border: 1px solid var(--line);
+            border-radius: 8px;
+            box-shadow: 0 24px 60px var(--shadow);
+            backdrop-filter: blur(18px);
+        }
+
+        .control-panel {
+            padding: 22px;
+            position: sticky;
+            top: 20px;
+        }
+
+        .panel h2,
+        .panel h3 {
+            margin: 0 0 14px;
+            font-size: 18px;
+        }
+
+        .upload-zone {
+            display: grid;
+            place-items: center;
+            min-height: 174px;
+            padding: 18px;
+            border: 1px dashed rgba(53, 214, 255, 0.55);
+            border-radius: 8px;
+            background: rgba(53, 214, 255, 0.07);
+            cursor: pointer;
+            text-align: center;
+            transition: border-color 0.2s ease, background 0.2s ease;
+        }
+
+        .upload-zone:hover,
+        .upload-zone.dragging {
+            border-color: var(--green);
+            background: rgba(111, 255, 194, 0.08);
+        }
+
+        .upload-zone input {
+            display: none;
+        }
+
+        .upload-icon {
+            width: 54px;
+            height: 54px;
+            display: grid;
+            place-items: center;
+            margin: 0 auto 12px;
+            border-radius: 50%;
+            border: 1px solid rgba(53, 214, 255, 0.6);
+            color: var(--cyan);
+            font-size: 26px;
+        }
+
+        .upload-zone strong {
+            display: block;
+            font-size: 17px;
+            margin-bottom: 6px;
+        }
+
+        .upload-zone span,
+        .hint {
+            color: var(--muted);
+            font-size: 13px;
+        }
+
+        .field {
+            margin-top: 22px;
+        }
+
+        .field label {
+            display: block;
+            margin-bottom: 10px;
+            color: var(--muted);
+            font-size: 14px;
+        }
+
+        .strength-options {
+            display: grid;
+            gap: 10px;
+        }
+
+        .strength-options input {
+            position: absolute;
+            opacity: 0;
+        }
+
+        .strength-card {
+            display: grid;
+            gap: 5px;
+            padding: 13px 14px;
+            border: 1px solid var(--line);
+            border-radius: 8px;
+            background: rgba(255, 255, 255, 0.03);
+            cursor: pointer;
+            transition: border-color 0.2s ease, background 0.2s ease;
+        }
+
+        .strength-card b {
+            font-size: 15px;
+        }
+
+        .strength-card span {
+            color: var(--muted);
+            font-size: 12px;
+        }
+
+        .strength-options input:checked + .strength-card {
+            border-color: var(--cyan);
+            background: rgba(53, 214, 255, 0.12);
+        }
+
+        .primary-btn,
+        .download-btn {
+            width: 100%;
+            border: 0;
+            border-radius: 8px;
+            padding: 14px 16px;
+            color: #05111d;
+            background: linear-gradient(90deg, var(--cyan), var(--green));
+            font-weight: 700;
+            font-size: 15px;
+            cursor: pointer;
+            margin-top: 22px;
+        }
+
+        .primary-btn:disabled {
+            cursor: not-allowed;
+            opacity: 0.55;
+        }
+
+        .download-btn {
+            display: none;
+            text-align: center;
+            text-decoration: none;
+            margin-top: 14px;
+        }
+
+        .status {
+            min-height: 22px;
+            margin-top: 12px;
+            color: var(--muted);
+            font-size: 13px;
+        }
+
+        .status.error {
+            color: var(--danger);
+        }
+
+        .preview-panel {
+            padding: 22px;
+        }
+
+        .compare-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 16px;
+        }
+
+        .image-box {
+            min-height: 360px;
+            border: 1px solid var(--line);
+            border-radius: 8px;
+            background: rgba(255, 255, 255, 0.035);
+            overflow: hidden;
+        }
+
+        .image-box header {
+            margin: 0;
+            padding: 12px 14px;
+            border-bottom: 1px solid var(--line);
+            color: var(--muted);
+            font-size: 14px;
+        }
+
+        .image-stage {
+            display: grid;
+            place-items: center;
+            min-height: 310px;
+            padding: 12px;
+        }
+
+        .image-stage img {
+            display: none;
+            width: 100%;
+            max-height: 520px;
+            object-fit: contain;
+            border-radius: 6px;
+        }
+
+        .empty {
+            color: var(--muted);
+            text-align: center;
+            line-height: 1.7;
+            padding: 20px;
+        }
+
+        .metrics {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 12px;
+            margin-top: 16px;
+        }
+
+        .metric {
+            padding: 14px;
+            border: 1px solid var(--line);
+            border-radius: 8px;
+            background: rgba(255, 255, 255, 0.035);
+        }
+
+        .metric span {
+            color: var(--muted);
+            font-size: 12px;
+        }
+
+        .metric b {
+            display: block;
+            margin-top: 6px;
+            font-size: 18px;
+            color: var(--green);
+        }
+
+        .score-panel {
+            margin-top: 16px;
+            padding: 18px;
+        }
+
+        .score-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 16px;
+            margin-bottom: 14px;
+        }
+
+        .score-head h3 {
+            margin: 0;
+        }
+
+        .score-value {
+            color: var(--green);
+            font-size: 28px;
+            font-weight: 800;
+            white-space: nowrap;
+        }
+
+        .score-grid {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 10px;
+        }
+
+        .score-item {
+            border: 1px solid var(--line);
+            border-radius: 8px;
+            padding: 12px;
+            background: rgba(255, 255, 255, 0.035);
+        }
+
+        .score-item span {
+            display: block;
+            color: var(--muted);
+            font-size: 12px;
+        }
+
+        .score-item b {
+            display: block;
+            margin-top: 6px;
+            color: var(--text);
+            font-size: 16px;
+        }
+
+        .test-panel {
+            margin-top: 16px;
+            padding: 18px;
+        }
+
+        .test-actions {
+            display: grid;
+            grid-template-columns: repeat(5, minmax(0, 1fr));
+            gap: 10px;
+        }
+
+        .test-btn {
+            border: 1px solid var(--line);
+            border-radius: 8px;
+            padding: 11px 10px;
+            color: var(--text);
+            background: rgba(255, 255, 255, 0.045);
+            cursor: pointer;
+            font-size: 13px;
+        }
+
+        .test-btn:hover,
+        .test-btn.active {
+            border-color: var(--cyan);
+            background: rgba(53, 214, 255, 0.12);
+        }
+
+        .test-result {
+            min-height: 74px;
+            margin-top: 12px;
+            padding: 13px 14px;
+            border: 1px solid var(--line);
+            border-radius: 8px;
+            color: var(--muted);
+            background: rgba(255, 255, 255, 0.035);
+            font-size: 13px;
+            line-height: 1.75;
+        }
+
+        .info-grid {
+            display: grid;
+            grid-template-columns: 1.2fr 0.8fr;
+            gap: 20px;
+            margin-top: 20px;
+        }
+
+        .info-panel {
+            padding: 20px;
+        }
+
+        .info-panel p,
+        .info-panel li {
+            color: var(--muted);
+            font-size: 14px;
+            line-height: 1.8;
+        }
+
+        .info-panel ul {
+            margin: 0;
+            padding-left: 20px;
+        }
+
+        .risk {
+            border-color: rgba(255, 209, 102, 0.35);
+            background: rgba(255, 209, 102, 0.07);
+        }
+
+        .risk h3 {
+            color: var(--amber);
+        }
+
+        @media (max-width: 900px) {
+            header,
+            .workspace,
+            .compare-grid,
+            .info-grid,
+            .score-grid,
+            .test-actions {
+                grid-template-columns: 1fr;
+            }
+
+            header {
+                align-items: flex-start;
+            }
+
+            .control-panel {
+                position: static;
+            }
+
+            .metrics {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <div class="shell">
+        <header>
+            <div class="brand">
+                <h1>ProtectAI</h1>
+                <p>面向创作者的 AI 图片发布前防护工具</p>
+            </div>
+            <div class="tag">TRAE AI 创造力大赛 · 初赛 Demo</div>
+        </header>
+
+        <main class="workspace">
+            <section class="panel control-panel">
+                <h2>上传与防护</h2>
+                <label class="upload-zone" id="uploadZone">
+                    <input type="file" id="imageInput" accept="image/*">
+                    <div>
+                        <div class="upload-icon">+</div>
+                        <strong id="uploadTitle">选择或拖拽图片</strong>
+                        <span id="fileMeta">支持 JPG、PNG、WebP 等常见图片格式</span>
+                    </div>
+                </label>
+
+                <div class="field">
+                    <label>保护强度</label>
+                    <div class="strength-options">
+                        <label>
+                            <input type="radio" name="strength" value="light">
+                            <span class="strength-card">
+                                <b>轻度</b>
+                                <span>低透明版权层，轻量纹理扰动和频域水印</span>
+                            </span>
+                        </label>
+                        <label>
+                            <input type="radio" name="strength" value="standard" checked>
+                            <span class="strength-card">
+                                <b>标准</b>
+                                <span>增加斜向重复水印，平衡观感和保护效果</span>
+                            </span>
+                        </label>
+                        <label>
+                            <input type="radio" name="strength" value="strong">
+                            <span class="strength-card">
+                                <b>强保护</b>
+                                <span>增强扰动、频域水印和边缘版权提示条</span>
+                            </span>
+                        </label>
+                    </div>
+                </div>
+
+                <button class="primary-btn" id="protectButton" disabled>生成保护版图片</button>
+                <a class="download-btn" id="downloadButton" download="protected.png">下载保护图</a>
+                <div class="status" id="status">请先上传一张图片。</div>
+            </section>
+
+            <section class="panel preview-panel">
+                <h2>前后对比</h2>
+                <div class="compare-grid">
+                    <article class="image-box">
+                        <header>原图预览</header>
+                        <div class="image-stage">
+                            <img id="originalPreview" alt="原图预览">
+                            <div class="empty" id="originalEmpty">上传后将在这里显示原图</div>
+                        </div>
+                    </article>
+                    <article class="image-box">
+                        <header>保护版图片</header>
+                        <div class="image-stage">
+                            <img id="protectedPreview" alt="保护版图片">
+                            <div class="empty" id="protectedEmpty">点击生成后将在这里显示保护图</div>
+                        </div>
+                    </article>
+                </div>
+
+                <div class="metrics">
+                    <div class="metric">
+                        <span>当前模式</span>
+                        <b id="modeMetric">标准</b>
+                    </div>
+                    <div class="metric">
+                        <span>处理方式</span>
+                        <b>多层保护</b>
+                    </div>
+                    <div class="metric">
+                        <span>输出状态</span>
+                        <b id="stateMetric">待生成</b>
+                    </div>
+                </div>
+
+                <section class="panel score-panel">
+                    <div class="score-head">
+                        <h3>保护强度评分</h3>
+                        <div class="score-value"><span id="scoreMetric">72</span> / 100</div>
+                    </div>
+                    <div class="score-grid">
+                        <div class="score-item">
+                            <span>可见保护</span>
+                            <b id="visibleScore">中</b>
+                        </div>
+                        <div class="score-item">
+                            <span>频域水印</span>
+                            <b id="dctScore">中</b>
+                        </div>
+                        <div class="score-item">
+                            <span>压缩后保留</span>
+                            <b id="compressionScore">较高</b>
+                        </div>
+                        <div class="score-item">
+                            <span>观感影响</span>
+                            <b id="visualScore">低</b>
+                        </div>
+                    </div>
+                </section>
+
+                <section class="panel test-panel">
+                    <h3>鲁棒性测试说明</h3>
+                    <div class="test-actions">
+                        <button class="test-btn active" type="button" data-test="jpeg">JPEG 压缩测试</button>
+                        <button class="test-btn" type="button" data-test="resize">缩放测试</button>
+                        <button class="test-btn" type="button" data-test="blur">高斯模糊测试</button>
+                        <button class="test-btn" type="button" data-test="crop">裁剪测试</button>
+                        <button class="test-btn" type="button" data-test="screenshot">截图模拟测试</button>
+                    </div>
+                    <div class="test-result" id="testResult">
+                        JPEG 质量 85 压缩会模拟社交平台二次编码。当前算法在输出前已经经过一次压缩适配，因此可见水印和中频 DCT 水印预计保留较好。
+                    </div>
+                </section>
+            </section>
+        </main>
+
+        <section class="info-grid">
+            <div class="panel info-panel">
+                <h3>保护层说明</h3>
+                <ul>
+                    <li>可见版权层：添加角落版权水印，标准/强保护模式叠加斜向重复水印，强保护模式增加边缘版权提示条。</li>
+                    <li>内容自适应扰动层：基于灰度、边缘和局部纹理强度，在边缘与纹理区域增强扰动，在平坦区域降低扰动。</li>
+                    <li>频域隐形水印层：对亮度 Y 通道进行 8x8 DCT 分块，在中频系数中嵌入由版权文本生成的 hash bit 序列。</li>
+                    <li>压缩适配层：生成后模拟 JPEG 质量 85 压缩，再输出最终保护图，提升社交平台发布后的稳定性。</li>
+                </ul>
+            </div>
+            <div class="panel info-panel risk">
+                <h3>风险提示</h3>
+                <p>ProtectAI 不承诺绝对阻止 AI 训练或图片盗用。当前 Demo 的目标是通过可见版权提示、内容自适应扰动、频域水印和压缩适配，提高未经授权抓取、复用和训练的成本，同时帮助创作者建立发布前防护意识。</p>
+            </div>
+        </section>
+    </div>
+
+    <script>
+        const imageInput = document.getElementById("imageInput");
+        const uploadZone = document.getElementById("uploadZone");
+        const uploadTitle = document.getElementById("uploadTitle");
+        const fileMeta = document.getElementById("fileMeta");
+        const protectButton = document.getElementById("protectButton");
+        const downloadButton = document.getElementById("downloadButton");
+        const statusBox = document.getElementById("status");
+        const originalPreview = document.getElementById("originalPreview");
+        const protectedPreview = document.getElementById("protectedPreview");
+        const originalEmpty = document.getElementById("originalEmpty");
+        const protectedEmpty = document.getElementById("protectedEmpty");
+        const modeMetric = document.getElementById("modeMetric");
+        const stateMetric = document.getElementById("stateMetric");
+        const scoreMetric = document.getElementById("scoreMetric");
+        const visibleScore = document.getElementById("visibleScore");
+        const dctScore = document.getElementById("dctScore");
+        const compressionScore = document.getElementById("compressionScore");
+        const visualScore = document.getElementById("visualScore");
+        const testResult = document.getElementById("testResult");
+
+        let selectedFile = null;
+        let originalUrl = null;
+        let protectedUrl = null;
+
+        const labels = {
+            light: "轻度",
+            standard: "标准",
+            strong: "强保护"
+        };
+
+        const scoreProfiles = {
+            light: {
+                score: 58,
+                visible: "较低",
+                dct: "较低",
+                compression: "中",
+                visual: "很低"
+            },
+            standard: {
+                score: 72,
+                visible: "中",
+                dct: "中",
+                compression: "较高",
+                visual: "低"
+            },
+            strong: {
+                score: 86,
+                visible: "高",
+                dct: "较高",
+                compression: "高",
+                visual: "中"
+            }
+        };
+
+        const testDescriptions = {
+            jpeg: "JPEG 质量 85 压缩会模拟社交平台二次编码。当前算法在输出前已经经过一次压缩适配，因此可见水印和中频 DCT 水印预计保留较好。",
+            resize: "缩放测试模拟平台生成缩略图或预览图。内容自适应扰动会被部分平滑，但角落水印、重复水印和中频水印仍有一定保留。",
+            blur: "高斯模糊测试模拟去噪或压缩前处理。细粒度扰动会下降，但低频/中频混合扰动和可见版权层仍能提供提示。",
+            crop: "裁剪测试模拟用户截取图片局部。角落水印可能被裁掉，因此标准/强保护模式会使用斜向重复水印来提高局部保留概率。",
+            screenshot: "截图模拟测试模拟屏幕截取、重采样和再次保存。可见水印通常能保留，频域水印会衰减，但压缩适配层可提升发布后的稳定性。"
+        };
+
+        function setStatus(message, isError = false) {
+            statusBox.textContent = message;
+            statusBox.classList.toggle("error", isError);
+        }
+
+        function updateScoreProfile(strength) {
+            const profile = scoreProfiles[strength];
+            scoreMetric.textContent = profile.score;
+            visibleScore.textContent = profile.visible;
+            dctScore.textContent = profile.dct;
+            compressionScore.textContent = profile.compression;
+            visualScore.textContent = profile.visual;
+        }
+
+        function resetProtectedPreview() {
+            if (protectedUrl) {
+                URL.revokeObjectURL(protectedUrl);
+            }
+            protectedUrl = null;
+            protectedPreview.style.display = "none";
+            protectedPreview.removeAttribute("src");
+            protectedEmpty.style.display = "block";
+            downloadButton.style.display = "none";
+            stateMetric.textContent = "待生成";
+        }
+
+        function useFile(file) {
+            if (!file || !file.type.startsWith("image/")) {
+                setStatus("请上传有效的图片文件。", true);
+                return;
+            }
+
+            selectedFile = file;
+            if (originalUrl) {
+                URL.revokeObjectURL(originalUrl);
+            }
+            originalUrl = URL.createObjectURL(file);
+            originalPreview.src = originalUrl;
+            originalPreview.style.display = "block";
+            originalEmpty.style.display = "none";
+            uploadTitle.textContent = file.name;
+            fileMeta.textContent = `${(file.size / 1024 / 1024).toFixed(2)} MB`;
+            protectButton.disabled = false;
+            setStatus("图片已加载，可选择保护模式后生成多层保护版。");
+            resetProtectedPreview();
+        }
+
+        imageInput.addEventListener("change", () => {
+            useFile(imageInput.files[0]);
+        });
+
+        uploadZone.addEventListener("dragover", (event) => {
+            event.preventDefault();
+            uploadZone.classList.add("dragging");
+        });
+
+        uploadZone.addEventListener("dragleave", () => {
+            uploadZone.classList.remove("dragging");
+        });
+
+        uploadZone.addEventListener("drop", (event) => {
+            event.preventDefault();
+            uploadZone.classList.remove("dragging");
+            useFile(event.dataTransfer.files[0]);
+        });
+
+        document.querySelectorAll("input[name='strength']").forEach((option) => {
+            option.addEventListener("change", () => {
+                modeMetric.textContent = labels[option.value];
+                updateScoreProfile(option.value);
+            });
+        });
+
+        document.querySelectorAll(".test-btn").forEach((button) => {
+            button.addEventListener("click", () => {
+                document.querySelectorAll(".test-btn").forEach((item) => item.classList.remove("active"));
+                button.classList.add("active");
+                testResult.textContent = testDescriptions[button.dataset.test];
+            });
+        });
+
+        protectButton.addEventListener("click", async () => {
+            if (!selectedFile) {
+                setStatus("请先上传一张图片。", true);
+                return;
+            }
+
+            const strength = document.querySelector("input[name='strength']:checked").value;
+            const formData = new FormData();
+            formData.append("file", selectedFile);
+            formData.append("strength", strength);
+
+            protectButton.disabled = true;
+            stateMetric.textContent = "处理中";
+            setStatus("正在生成多层保护版图片...");
+            resetProtectedPreview();
+
+            try {
+                const response = await fetch("/protect", {
+                    method: "POST",
+                    body: formData
+                });
+
+                if (!response.ok) {
+                    let message = "生成失败，请检查图片后重试。";
+                    try {
+                        const error = await response.json();
+                        message = error.detail || message;
+                    } catch (error) {
+                        // 保持默认错误文案。
+                    }
+                    throw new Error(message);
+                }
+
+                const blob = await response.blob();
+                protectedUrl = URL.createObjectURL(blob);
+                protectedPreview.src = protectedUrl;
+                protectedPreview.style.display = "block";
+                protectedEmpty.style.display = "none";
+                downloadButton.href = protectedUrl;
+                downloadButton.download = `ProtectAI_${labels[strength]}_${selectedFile.name}`;
+                downloadButton.style.display = "block";
+                stateMetric.textContent = "已生成";
+                setStatus("多层保护版图片已生成，可对比预览并下载。");
+            } catch (error) {
+                stateMetric.textContent = "生成失败";
+                setStatus(error.message, true);
+            } finally {
+                protectButton.disabled = false;
+            }
+        });
+    </script>
+</body>
+
+</html>
