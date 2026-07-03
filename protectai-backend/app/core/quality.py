@@ -90,9 +90,9 @@ def evaluate(original, processed):
     一次性计算 PSNR 和 SSIM
 
     返回:
-        dict: {"psnr": float, "ssim": float}
+        dict: {"psnr": float, "ssim": float}  (原生 Python float, 可安全 JSON 序列化)
     """
     return {
-        "psnr": round(psnr(original, processed), 2),
-        "ssim": round(ssim(original, processed), 4),
+        "psnr": float(round(psnr(original, processed), 2)),
+        "ssim": float(round(ssim(original, processed), 4)),
     }

@@ -4,6 +4,8 @@ import os
 import cv2
 import numpy as np
 
+from app.core.quality import evaluate as evaluate_quality
+
 
 OUTPUT_DIR = "outputs"
 DEFAULT_COPYRIGHT_TEXT = "ProtectAI Copyright | Do Not Train"
@@ -55,6 +57,9 @@ def protect_image(
     2. DCT-domain invisible watermark on Y channel
     3. visible copyright marks
     4. JPEG quality 85 compression adaptation
+
+    返回:
+        dict: {"output_path": str, "quality": {"psnr": float, "ssim": float}}
     """
     config = STRENGTH_CONFIG.get(strength, STRENGTH_CONFIG["standard"])
     image = cv2.imread(image_path, cv2.IMREAD_COLOR)
@@ -71,7 +76,10 @@ def protect_image(
     output_path = os.path.abspath(os.path.join(output_dir, f"protected_{strength}_{filename}.png"))
     if not cv2.imwrite(output_path, protected):
         raise ValueError("保护图保存失败，请检查输出目录权限。")
-    return output_path
+
+    # 计算客观质量指标 (基于保护后与原图的差异)
+    quality = evaluate_quality(image, protected)
+    return {"output_path": output_path, "quality": quality}
 
 
 def _apply_content_adaptive_perturbation(image, config, copyright_text, user_id):

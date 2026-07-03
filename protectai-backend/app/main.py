@@ -67,14 +67,22 @@ async def protect(file: UploadFile = File(...), strength: str = Form("standard")
     with open(input_path, "wb") as buffer:
         shutil.copyfileobj(file.file, buffer)
 
-    # 调用图片保护处理函数，返回处理后图片的路径
+    # 调用图片保护处理函数，返回处理后图片的路径及质量指标
     try:
-        output_path = protect_image(input_path, strength=strength)
+        result = protect_image(input_path, strength=strength)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    # 以文件响应的方式将处理后的图片返回给前端
-    return FileResponse(output_path, filename=f"protected_{original_name}")
+    # 以文件响应的方式将处理后的图片返回给前端，并通过响应头附带 PSNR/SSIM
+    quality = result["quality"]
+    return FileResponse(
+        result["output_path"],
+        filename=f"protected_{original_name}",
+        headers={
+            "X-PSNR": str(quality["psnr"]),
+            "X-SSIM": str(quality["ssim"]),
+        },
+    )
 
 
 @app.post("/watermark/embed")
