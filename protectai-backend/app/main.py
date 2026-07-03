@@ -10,6 +10,8 @@ from uuid import uuid4
 
 # 导入自定义的图片保护处理函数
 from app.image_processor import protect_image
+from app.core.watermark import embed_watermark, extract_watermark
+from app.core.quality import evaluate as evaluate_quality
 
 # 创建 FastAPI 应用实例，并添加元信息
 app = FastAPI(
@@ -73,3 +75,81 @@ async def protect(file: UploadFile = File(...), strength: str = Form("standard")
 
     # 以文件响应的方式将处理后的图片返回给前端
     return FileResponse(output_path, filename=f"protected_{original_name}")
+
+
+@app.post("/watermark/embed")
+async def watermark_embed(file: UploadFile = File(...), strength: str = Form("standard"),
+                          copyright_text: str = Form("ProtectAI Copyright | Do Not Train"),
+                          user_id: str = Form("protectai-demo")):
+    """
+    增强版 DCT 水印嵌入接口。
+    使用多系数对 + 重复编码 + CRC16, 支持后续提取验证。
+    返回 JSON: 包含输出路径、质量指标(PSNR/SSIM)、水印信息。
+    """
+    if strength not in {"light", "standard", "strong"}:
+        raise HTTPException(status_code=400, detail="不支持的保护强度")
+
+    if not file.content_type or not file.content_type.startswith("image/"):
+        raise HTTPException(status_code=400, detail="请上传图片文件")
+
+    original_name = os.path.basename(file.filename or "image.png")
+    _, extension = os.path.splitext(original_name)
+    extension = extension.lower() if extension else ".png"
+    safe_name = f"{uuid4().hex}{extension}"
+    input_path = os.path.join(UPLOAD_DIR, safe_name)
+
+    with open(input_path, "wb") as buffer:
+        shutil.copyfileobj(file.file, buffer)
+
+    import cv2
+    image = cv2.imread(input_path, cv2.IMREAD_COLOR)
+    if image is None:
+        raise HTTPException(status_code=400, detail="无法读取图片，请确认文件格式")
+
+    watermarked = embed_watermark(image, copyright_text=copyright_text,
+                                  user_id=user_id, strength=strength)
+    quality = evaluate_quality(image, watermarked)
+
+    os.makedirs(OUTPUT_DIR, exist_ok=True)
+    output_name = f"watermarked_{strength}_{safe_name}"
+    output_path = os.path.join(OUTPUT_DIR, output_name)
+    cv2.imwrite(output_path, watermarked)
+
+    return {
+        "message": "水印嵌入成功",
+        "output_path": output_path,
+        "quality": quality,
+        "strength": strength,
+    }
+
+
+@app.post("/watermark/extract")
+async def watermark_extract(file: UploadFile = File(...)):
+    """
+    增强版 DCT 水印提取接口。
+    上传图片, 返回水印信息 (版权hash、用户hash、置信度等)。
+    """
+    if not file.content_type or not file.content_type.startswith("image/"):
+        raise HTTPException(status_code=400, detail="请上传图片文件")
+
+    safe_name = f"{uuid4().hex}.png"
+    input_path = os.path.join(UPLOAD_DIR, safe_name)
+    with open(input_path, "wb") as buffer:
+        shutil.copyfileobj(file.file, buffer)
+
+    import cv2
+    image = cv2.imread(input_path, cv2.IMREAD_COLOR)
+    if image is None:
+        raise HTTPException(status_code=400, detail="无法读取图片，请确认文件格式")
+
+    result = extract_watermark(image)
+
+    return {
+        "found": result["found"],
+        "confidence": result["confidence"],
+        "version": result.get("version"),
+        "timestamp": result.get("timestamp"),
+        "copyright_hash": result.get("copyright_hash"),
+        "user_hash": result.get("user_hash"),
+        "payload_hex": result.get("payload_hex"),
+    }
