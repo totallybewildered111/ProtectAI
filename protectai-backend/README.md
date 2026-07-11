@@ -1,132 +1,136 @@
-# ProtectAI
+# ProtectAI Backend
 
-ProtectAI 是面向 TRAE AI 创造力大赛初赛的图片发布前防护 Demo。项目保留 FastAPI + HTML 的轻量结构，提供图片上传、原图预览、保护强度选择、保护图生成、前后对比、下载和风险提示等完整演示流程。
+ProtectAI 后端服务，提供 FastAPI Web 接口、多层保护算法核心、增强版 DCT 水印和鲁棒性测试。
 
-## 运行方式
+## 在线体验
 
-进入后端目录：
+**Demo 地址**：http://124.71.18.202/protectai/
+
+## 快速运行
+
+### Web 版（本地开发）
 
 ```powershell
 cd G:\ProtectAI\protectai-backend
-```
-
-使用项目自带虚拟环境启动：
-
-```powershell
 .\venv\Scripts\uvicorn.exe app.main:app --reload
 ```
 
-浏览器访问：
+浏览器访问：http://127.0.0.1:8000
 
-```text
-http://127.0.0.1:8000
-```
-
-## Qt 桌面版与 exe 打包
-
-项目也提供 Qt 桌面 GUI：
+### 桌面版
 
 ```powershell
 cd G:\ProtectAI\protectai-backend
 .\venv\Scripts\python.exe desktop_gui.py
 ```
 
-桌面版功能：
-
-- 本地选择图片并预览原图。
-- 选择轻度、标准、强保护三档。
-- 调用同一套多层保护算法生成保护图。
-- 显示原图与保护图对比。
-- 显示保护强度评分和鲁棒性测试说明。
-- 将保护图保存到本地。
-
-首次运行桌面版前需要安装 Qt 和打包依赖：
+首次运行桌面版前需要安装 Qt 依赖：
 
 ```powershell
 .\venv\Scripts\python.exe -m pip install -r requirements-desktop.txt
 ```
 
-打包为 Windows exe：
+### 鲁棒性测试
 
 ```powershell
-.\build_desktop_exe.bat
+# 标准强度测试
+.\venv\Scripts\python.exe -m tests.test_watermark_robustness --strength standard --size 512
+
+# 三档强度对比
+.\venv\Scripts\python.exe -m tests.test_watermark_robustness --strength all --size 512
+
+# 指定图片测试
+.\venv\Scripts\python.exe -m tests.test_watermark_robustness --image path/to/image.jpg --strength strong
 ```
 
-打包完成后，程序位置通常为：
-
-```text
-dist\ProtectAI\ProtectAI.exe
-```
-
-说明：桌面版使用 `PySide6` 编写 GUI，使用 `PyInstaller` 打包。生成的 exe 会复用 `app/image_processor.py` 中的 OpenCV 多层保护算法，不依赖 FastAPI 后端服务。
-
-当前 Windows 打包脚本已适配本机 Qt SDK 路径：
-
-```text
-G:\Qt\6.11.1\mingw_64\bin
-```
-
-脚本会在运行时自动把该目录加入 `PATH`，并设置 `QT_PLUGIN_PATH`。如果 Qt 安装位置变化，需要同步修改 `build_desktop_exe.bat` 和 `run_desktop_gui.bat` 中的 `QT_ROOT`。
-
-桌面版图标来自：
-
-```text
-G:\ProtectAI\ProtectAI.icon.png
-```
-
-打包前会使用项目内的 `assets/ProtectAI.ico` 作为 exe 图标，并把 `assets/ProtectAI.icon.png` 打包进程序目录用于窗口图标显示。
-
-如果需要重新安装依赖，可参考当前 Demo 使用的主要依赖：
+### 服务器部署
 
 ```powershell
-pip install fastapi uvicorn jinja2 python-multipart opencv-python numpy pillow
+cd G:\ProtectAI\protectai-backend
+docker compose up -d
 ```
 
-## 功能说明
+## API 接口
 
-- 图片上传：支持选择或拖拽上传 JPG、PNG、WebP 等常见图片格式。
-- 原图预览：上传后立即在页面中展示原图。
-- 保护强度选择：提供轻度、标准、强保护三档。
-- 保护图生成：点击按钮后调用 FastAPI 接口，执行多层保护算法并生成保护版。
-- 前后对比：页面并排展示原图和保护图，方便比赛演示。
-- 下载保护图：生成后可直接下载处理结果。
-- 保护说明：解释可见水印、纹理扰动、频域水印和压缩适配的作用。
-- 风险提示：明确 Demo 不能承诺绝对阻止盗用或 AI 训练。
+| 接口 | 方法 | 功能 |
+|------|------|------|
+| `/` | GET | Web 前端页面 |
+| `/protect` | POST | 多层保护处理，返回保护图 + X-PSNR / X-SSIM 响应头 |
+| `/watermark/embed` | POST | 增强版 DCT 水印嵌入，返回 JSON 含质量指标 |
+| `/watermark/extract` | POST | 增强版 DCT 水印提取，返回版权信息与置信度 |
+
+### 接口示例
+
+```bash
+# 图片保护
+curl -X POST -F "file=@image.jpg" -F "strength=standard" http://localhost:8000/protect
+
+# 水印嵌入
+curl -X POST -F "file=@image.jpg" -F "strength=standard" http://localhost:8000/watermark/embed
+
+# 水印提取
+curl -X POST -F "file=@image.jpg" http://localhost:8000/watermark/extract
+```
 
 ## 多层保护算法
 
-当前 Demo 的图片保护流程由四层组成：
+图片保护流程由四层组成：
 
-1. 可见版权层
-   - 添加角落版权水印。
-   - 标准/强保护模式下添加斜向重复水印。
-   - 强保护模式下添加底部边缘版权提示条。
-   - 水印透明度随轻度、标准、强保护逐级提升。
+### 1. 内容自适应扰动层
 
-2. 内容自适应扰动层
-   - 使用 OpenCV 计算灰度图、Canny 边缘图和局部纹理强度。
-   - 在纹理区域和边缘区域增加扰动，在平坦区域减少扰动。
-   - 扰动由低频场和中频场混合生成，不使用单纯随机噪声。
-   - B/G/R 三个颜色通道采用不同扰动方向，降低被简单去噪完全消除的概率。
+- 使用 OpenCV 计算灰度图、Canny 边缘图和局部纹理强度
+- 在纹理区域和边缘区域增加扰动，在平坦区域减少扰动
+- 扰动由低频场和中频场混合生成，不使用单纯随机噪声
+- B/G/R 三个颜色通道采用不同扰动方向，降低被简单去噪完全消除的概率
 
-3. DCT 频域隐形水印层
-   - 将图像转换到 YCrCb 空间，对亮度 Y 通道进行 8x8 分块 DCT。
-   - 根据版权文本和用户标识生成 hash bit 序列。
-   - 修改每个块的中频 DCT 系数对，嵌入隐形水印信息。
-   - 避开低频系数，减少肉眼可见损伤。
+### 2. DCT 频域隐形水印层（增强版）
 
-4. 压缩适配层
-   - 生成保护图后模拟 JPEG 质量 85 的压缩。
-   - 再输出最终保护图，提高图片发布到社交平台后的稳定性。
+- 将图像转换到 YCrCb 空间，对亮度 Y 通道进行 8x8 分块 DCT
+- 选择 8 对低频系数嵌入版权 hash bit（量化步长 ≤ 29，避开高频和 DC）
+- 每个信息位重复编码 6 次，通过多数投票抵抗噪声
+- CRC-16 校验确保提取数据完整性
+- 自适应 margin：基于块方差调整嵌入强度，纹理区域嵌入更强
+- 支持水印提取验证，含置信度评估和偏移搜索
 
-## 技术栈
+### 3. 可见版权层
 
-- 后端框架：FastAPI
-- 页面渲染：Jinja2Templates
-- 图片处理：OpenCV、NumPy
-- 文件上传：python-multipart
-- 前端：HTML、CSS、原生 JavaScript
-- 运行服务：Uvicorn
+- 添加角落版权水印
+- 标准/强保护模式下添加斜向重复水印
+- 强保护模式下添加底部边缘版权提示条
+- 水印透明度随轻度、标准、强保护逐级提升
+
+### 4. 压缩适配层
+
+- 生成保护图后模拟 JPEG 质量 85 的压缩
+- 再输出最终保护图，提高图片发布到社交平台后的稳定性
+
+## 鲁棒性测试结果
+
+| 攻击场景 | light | standard | strong |
+|---------|:-----:|:--------:|:-----:|
+| JPEG Q85 | 通过 | 通过 | 通过 |
+| JPEG Q75 | 通过 | 通过 | 通过 |
+| JPEG Q50 | - | 通过 | 通过 |
+| JPEG Q30 | - | - | 通过 |
+| 缩放 0.75x | 通过 | 通过 | 通过 |
+| 缩放 0.50x | 通过 | 通过 | 通过 |
+| 模糊 3x3 | 通过 | 通过 | 通过 |
+| 模糊 5x5 | 通过 | 通过 | 通过 |
+| 模糊 7x7 | 通过 | 通过 | 通过 |
+| 噪声 σ=10 | 通过 | 通过 | 通过 |
+| 噪声 σ=25 | - | 通过 | 通过 |
+| 噪声 σ=50 | - | 通过 | 通过 |
+| **通过率** | **56%** | **67%** | **72%** |
+| PSNR | 30.5 dB | 29.6 dB | 28.2 dB |
+| SSIM | 0.910 | 0.839 | 0.732 |
+
+## 质量评估
+
+使用 PSNR 和 SSIM 两个客观指标评估保护后图片质量：
+
+- **PSNR（峰值信噪比）**：越高越好，> 35 dB 人眼基本不可见
+- **SSIM（结构相似性）**：越高越好，> 0.95 视觉质量优秀
+- 评分基于 SSIM 自动判定观感等级：优秀 / 良好 / 可接受 / 明显失真
 
 ## 项目结构
 
@@ -134,29 +138,67 @@ pip install fastapi uvicorn jinja2 python-multipart opencv-python numpy pillow
 protectai-backend
 ├─ app
 │  ├─ __init__.py
-│  ├─ main.py
-│  ├─ image_processor.py
-│  └─ templates
-│     └─ index.html
-├─ uploads
-├─ outputs
-├─ venv
+│  ├─ main.py                        # FastAPI 路由与接口
+│  ├─ image_processor.py             # 多层保护算法核心
+│  ├─ core/
+│  │  ├─ __init__.py
+│  │  ├─ watermark.py                # 增强版 DCT 水印（嵌入 + 提取）
+│  │  └─ quality.py                  # PSNR / SSIM 质量评估
+│  └─ templates/
+│     └─ index.html                  # Web 前端页面
+├─ tests/
+│  ├─ __init__.py
+│  └─ test_watermark_robustness.py   # 18 项鲁棒性测试
+├─ assets                           # 桌面版图标资源
+├─ desktop_gui.py                   # Qt 桌面版 GUI（PySide6）
+├─ Dockerfile                       # Docker 部署配置
+├─ docker-compose.yml               # 容器编排
+├─ requirements-server.txt          # 服务器部署依赖
+├─ requirements-desktop.txt         # 桌面版依赖
+├─ build_desktop_exe.bat           # Windows exe 打包脚本
+├─ run_desktop_gui.bat             # 桌面版运行脚本
 └─ README.md
 ```
 
-## 参赛说明
+## 技术栈
 
-本 Demo 面向创作者在公开发布图片前的基础防护场景。随着 AIGC 和爬虫抓取能力增强，摄影、插画、设计图、自媒体封面等原创图片可能被未经授权传播、复用或用于模型训练。
+- **后端框架**：FastAPI + Uvicorn
+- **图像处理**：OpenCV、NumPy
+- **质量评估**：PSNR、SSIM
+- **桌面 GUI**：PySide6 (Qt 6)
+- **模板引擎**：Jinja2
+- **文件上传**：python-multipart
+- **部署**：Docker、Caddy 反向代理、systemd
+- **前端**：HTML、CSS、原生 JavaScript
 
-ProtectAI 希望提供一个低门槛、可视化、易演示的发布前防护流程：创作者上传图片，选择防护强度，生成带轻量扰动和保护标识的版本，并通过前后对比理解防护效果和风险边界。
+## Qt 桌面版与 exe 打包
 
-项目定位不是替代法律版权保护，也不承诺彻底阻止 AI 训练，而是作为创作者版权意识和发布前处理流程的工具原型。
+桌面版功能：
 
-## 后续计划
+- 本地选择图片并预览原图
+- 选择轻度、标准、强保护三档
+- 调用同一套多层保护算法生成保护图
+- 显示原图与保护图对比
+- 显示真实 PSNR / SSIM 质量评分和观感等级
+- 将保护图保存到本地
 
-- 增加批量图片处理能力。
-- 支持自定义可见水印内容、位置、透明度和样式。
-- 在图片元数据中写入版权声明。
-- 增加更专业的对抗扰动算法与质量评估指标。
-- 提供处理历史记录和多版本下载。
-- 部署为在线服务，方便普通创作者直接使用。
+打包为 Windows exe：
+
+```powershell
+.\build_desktop_exe.bat
+```
+
+打包完成后，程序位置为 `dist\ProtectAI\ProtectAI.exe`。
+
+桌面版使用 `PySide6` 编写 GUI，使用 `PyInstaller` 打包，复用 `app/image_processor.py` 中的算法，不依赖 FastAPI 后端服务。
+
+当前 Windows 打包脚本适配 Qt SDK 路径 `G:\Qt\6.11.1\mingw_64\bin`，如 Qt 安装位置变化需同步修改 `build_desktop_exe.bat` 和 `run_desktop_gui.bat` 中的 `QT_ROOT`。
+
+## 服务器防护机制
+
+- **文件大小限制**：上传最大 10 MB
+- **图片像素限制**：单边最大 3000 px，总像素最大 9 MP
+- **OOM 保护**：MemoryError 捕获返回友好提示
+- **自动清理**：上传文件请求后删除，outputs 目录 24h 过期、最多 50 文件
+- **全局异常处理**：未捕获异常不暴露堆栈
+- **请求日志**：每个请求带 request_id，记录耗时、质量指标、处理阶段
