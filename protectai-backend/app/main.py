@@ -1,9 +1,11 @@
 
+import json
 import logging
 import shutil
 import os
 import time
 import traceback
+from logging.handlers import RotatingFileHandler
 from uuid import uuid4
 
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Request
@@ -17,12 +19,51 @@ from app.core.quality import evaluate as evaluate_quality
 # ---------------------------------------------------------------------------
 # 日志配置
 # ---------------------------------------------------------------------------
+LOG_DIR = "logs"
+os.makedirs(LOG_DIR, exist_ok=True)
+
+LOG_FORMAT = "%(asctime)s [%(levelname)s] %(name)s: %(message)s"
+LOG_DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
+
 logging.basicConfig(
     level=logging.INFO,
-    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
-    datefmt="%Y-%m-%d %H:%M:%S",
+    format=LOG_FORMAT,
+    datefmt=LOG_DATE_FORMAT,
 )
+
+# 文件日志 - 通用日志
+file_handler = RotatingFileHandler(
+    os.path.join(LOG_DIR, "protectai.log"),
+    maxBytes=5 * 1024 * 1024,
+    backupCount=5,
+    encoding="utf-8",
+)
+file_handler.setLevel(logging.INFO)
+file_handler.setFormatter(logging.Formatter(LOG_FORMAT, datefmt=LOG_DATE_FORMAT))
+logging.getLogger().addHandler(file_handler)
+
+# 文件日志 - 上传记录专用
+upload_handler = RotatingFileHandler(
+    os.path.join(LOG_DIR, "uploads.log"),
+    maxBytes=10 * 1024 * 1024,
+    backupCount=10,
+    encoding="utf-8",
+)
+upload_handler.setLevel(logging.INFO)
+upload_handler.setFormatter(logging.Formatter("%(asctime)s | %(message)s", datefmt=LOG_DATE_FORMAT))
+upload_logger = logging.getLogger("protectai.uploads")
+upload_logger.setLevel(logging.INFO)
+upload_logger.addHandler(upload_handler)
+upload_logger.propagate = False
+
 logger = logging.getLogger("protectai")
+
+
+def log_upload(event: str, **kwargs):
+    """记录上传事件到 uploads.log, 每行一条可解析记录"""
+    record = {"event": event}
+    record.update(kwargs)
+    upload_logger.info(json.dumps(record, ensure_ascii=False))
 
 # ---------------------------------------------------------------------------
 # FastAPI 应用
@@ -145,35 +186,68 @@ def home(request: Request):
     return templates.TemplateResponse(name="index.html", request=request)
 
 
+def _get_client_ip(request: Request) -> str:
+    """获取客户端真实 IP, 支持代理"""
+    forwarded = request.headers.get("X-Forwarded-For")
+    if forwarded:
+        return forwarded.split(",")[0].strip()
+    real_ip = request.headers.get("X-Real-IP")
+    if real_ip:
+        return real_ip
+    return request.client.host if request.client else "unknown"
+
+
 @app.post("/protect")
-async def protect(file: UploadFile = File(...), strength: str = Form("standard")):
+async def protect(request: Request, file: UploadFile = File(...), strength: str = Form("standard")):
     """
     接收上传图片, 调用多层保护处理, 返回保护后图片。
     响应头附带 X-PSNR / X-SSIM 质量指标。
     """
     request_id = uuid4().hex[:8]
-    logger.info(f"[{request_id}] /protect 请求: strength={strength}, file={file.filename}")
+    client_ip = _get_client_ip(request)
+    logger.info(f"[{request_id}] /protect 请求: ip={client_ip}, strength={strength}, file={file.filename}")
 
     if strength not in {"light", "standard", "strong"}:
+        log_upload("reject_invalid_strength", request_id=request_id, ip=client_ip,
+                   strength=strength, filename=file.filename)
         raise HTTPException(status_code=400, detail="不支持的保护强度")
 
     if not file.content_type or not file.content_type.startswith("image/"):
+        log_upload("reject_not_image", request_id=request_id, ip=client_ip,
+                   content_type=file.content_type, filename=file.filename)
         raise HTTPException(status_code=400, detail="请上传图片文件")
 
     # 保存上传文件 (带大小限制)
-    input_path, safe_name, original_name = _safe_save_upload(file)
+    try:
+        input_path, safe_name, original_name = _safe_save_upload(file)
+        file_size = os.path.getsize(input_path)
+    except HTTPException as exc:
+        log_upload("reject_file_too_large", request_id=request_id, ip=client_ip,
+                   filename=file.filename, reason=exc.detail)
+        raise
+
+    log_upload("upload_start", request_id=request_id, ip=client_ip,
+               endpoint="/protect", filename=original_name, file_size=file_size, strength=strength)
 
     try:
         # 检查图片像素尺寸
-        _check_image_size(input_path)
+        img = _check_image_size(input_path)
+        width, height = img.shape[1], img.shape[0]
 
         # 执行保护处理
         t0 = time.time()
         result = protect_image(input_path, strength=strength)
         elapsed = time.time() - t0
-        logger.info(f"[{request_id}] 保护处理完成: {elapsed:.2f}s, quality={result['quality']}")
-
         quality = result["quality"]
+        logger.info(f"[{request_id}] 保护处理完成: {elapsed:.2f}s, quality={quality}")
+
+        output_size = os.path.getsize(result["output_path"])
+        log_upload("protect_success", request_id=request_id, ip=client_ip,
+                   filename=original_name, file_size=file_size, strength=strength,
+                   width=width, height=height, elapsed=round(elapsed, 2),
+                   psnr=round(quality["psnr"], 2), ssim=round(quality["ssim"], 4),
+                   output_size=output_size)
+
         return FileResponse(
             result["output_path"],
             filename=f"protected_{original_name}",
@@ -182,16 +256,27 @@ async def protect(file: UploadFile = File(...), strength: str = Form("standard")
                 "X-SSIM": str(quality["ssim"]),
             },
         )
-    except HTTPException:
+    except HTTPException as exc:
+        log_upload("process_failed", request_id=request_id, ip=client_ip,
+                   filename=original_name, strength=strength,
+                   error_type=exc.__class__.__name__, error_detail=str(exc.detail))
         raise
     except MemoryError:
         logger.error(f"[{request_id}] 内存不足, 图片可能过大")
+        log_upload("oom_error", request_id=request_id, ip=client_ip,
+                   filename=original_name, strength=strength)
         raise HTTPException(status_code=400, detail="图片过大导致内存不足, 请缩小图片后重试")
     except ValueError as exc:
         logger.warning(f"[{request_id}] 处理失败: {exc}")
+        log_upload("process_error", request_id=request_id, ip=client_ip,
+                   filename=original_name, strength=strength,
+                   error_type="ValueError", error_detail=str(exc))
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
         logger.error(f"[{request_id}] 未预期错误: {exc}\n{traceback.format_exc()}")
+        log_upload("unexpected_error", request_id=request_id, ip=client_ip,
+                   filename=original_name, strength=strength,
+                   error_type=exc.__class__.__name__, error_detail=str(exc))
         raise HTTPException(status_code=500, detail="处理失败, 请稍后重试")
     finally:
         # 清理上传文件
@@ -205,23 +290,33 @@ async def protect(file: UploadFile = File(...), strength: str = Form("standard")
 
 
 @app.post("/watermark/embed")
-async def watermark_embed(file: UploadFile = File(...), strength: str = Form("standard"),
+async def watermark_embed(request: Request, file: UploadFile = File(...), strength: str = Form("standard"),
                           copyright_text: str = Form("ProtectAI Copyright | Do Not Train"),
                           user_id: str = Form("protectai-demo")):
     """增强版 DCT 水印嵌入接口。返回 JSON 含质量指标。"""
     request_id = uuid4().hex[:8]
-    logger.info(f"[{request_id}] /watermark/embed 请求: strength={strength}")
+    client_ip = _get_client_ip(request)
+    logger.info(f"[{request_id}] /watermark/embed 请求: ip={client_ip}, strength={strength}")
 
     if strength not in {"light", "standard", "strong"}:
+        log_upload("reject_invalid_strength", request_id=request_id, ip=client_ip,
+                   endpoint="/watermark/embed", strength=strength, filename=file.filename)
         raise HTTPException(status_code=400, detail="不支持的保护强度")
     if not file.content_type or not file.content_type.startswith("image/"):
+        log_upload("reject_not_image", request_id=request_id, ip=client_ip,
+                   endpoint="/watermark/embed", filename=file.filename)
         raise HTTPException(status_code=400, detail="请上传图片文件")
 
     input_path, safe_name, original_name = _safe_save_upload(file)
+    file_size = os.path.getsize(input_path)
+    log_upload("upload_start", request_id=request_id, ip=client_ip,
+               endpoint="/watermark/embed", filename=original_name,
+               file_size=file_size, strength=strength)
 
     try:
         import cv2
         img = _check_image_size(input_path)
+        width, height = img.shape[1], img.shape[0]
 
         t0 = time.time()
         watermarked = embed_watermark(img, copyright_text=copyright_text,
@@ -234,6 +329,13 @@ async def watermark_embed(file: UploadFile = File(...), strength: str = Form("st
         output_name = f"watermarked_{strength}_{safe_name}"
         output_path = os.path.join(OUTPUT_DIR, output_name)
         cv2.imwrite(output_path, watermarked)
+        output_size = os.path.getsize(output_path)
+
+        log_upload("embed_success", request_id=request_id, ip=client_ip,
+                   filename=original_name, file_size=file_size, strength=strength,
+                   width=width, height=height, elapsed=round(elapsed, 2),
+                   psnr=round(quality["psnr"], 2), ssim=round(quality["ssim"], 4),
+                   output_size=output_size)
 
         return {
             "message": "水印嵌入成功",
@@ -242,11 +344,18 @@ async def watermark_embed(file: UploadFile = File(...), strength: str = Form("st
             "strength": strength,
         }
     except HTTPException:
+        log_upload("process_failed", request_id=request_id, ip=client_ip,
+                   endpoint="/watermark/embed", filename=original_name, strength=strength)
         raise
     except MemoryError:
+        log_upload("oom_error", request_id=request_id, ip=client_ip,
+                   endpoint="/watermark/embed", filename=original_name, strength=strength)
         raise HTTPException(status_code=400, detail="图片过大导致内存不足, 请缩小图片后重试")
     except Exception as exc:
         logger.error(f"[{request_id}] 水印嵌入失败: {exc}\n{traceback.format_exc()}")
+        log_upload("embed_error", request_id=request_id, ip=client_ip,
+                   endpoint="/watermark/embed", filename=original_name, strength=strength,
+                   error_type=exc.__class__.__name__, error_detail=str(exc))
         raise HTTPException(status_code=500, detail="处理失败, 请稍后重试")
     finally:
         try:
@@ -258,15 +367,21 @@ async def watermark_embed(file: UploadFile = File(...), strength: str = Form("st
 
 
 @app.post("/watermark/extract")
-async def watermark_extract_endpoint(file: UploadFile = File(...)):
+async def watermark_extract_endpoint(request: Request, file: UploadFile = File(...)):
     """增强版 DCT 水印提取接口。"""
     request_id = uuid4().hex[:8]
-    logger.info(f"[{request_id}] /watermark/extract 请求")
+    client_ip = _get_client_ip(request)
+    logger.info(f"[{request_id}] /watermark/extract 请求: ip={client_ip}")
 
     if not file.content_type or not file.content_type.startswith("image/"):
+        log_upload("reject_not_image", request_id=request_id, ip=client_ip,
+                   endpoint="/watermark/extract", filename=file.filename)
         raise HTTPException(status_code=400, detail="请上传图片文件")
 
-    input_path, safe_name, _ = _safe_save_upload(file)
+    input_path, safe_name, original_name = _safe_save_upload(file)
+    file_size = os.path.getsize(input_path)
+    log_upload("upload_start", request_id=request_id, ip=client_ip,
+               endpoint="/watermark/extract", filename=original_name, file_size=file_size)
 
     try:
         import cv2
@@ -276,6 +391,10 @@ async def watermark_extract_endpoint(file: UploadFile = File(...)):
         result = extract_watermark(img)
         elapsed = time.time() - t0
         logger.info(f"[{request_id}] 水印提取完成: {elapsed:.2f}s, found={result['found']}, confidence={result['confidence']}")
+
+        log_upload("extract_result", request_id=request_id, ip=client_ip,
+                   filename=original_name, file_size=file_size, elapsed=round(elapsed, 2),
+                   found=result["found"], confidence=round(result["confidence"], 4))
 
         return {
             "found": result["found"],
@@ -287,9 +406,14 @@ async def watermark_extract_endpoint(file: UploadFile = File(...)):
             "payload_hex": result.get("payload_hex"),
         }
     except HTTPException:
+        log_upload("process_failed", request_id=request_id, ip=client_ip,
+                   endpoint="/watermark/extract", filename=original_name)
         raise
     except Exception as exc:
         logger.error(f"[{request_id}] 水印提取失败: {exc}\n{traceback.format_exc()}")
+        log_upload("extract_error", request_id=request_id, ip=client_ip,
+                   endpoint="/watermark/extract", filename=original_name,
+                   error_type=exc.__class__.__name__, error_detail=str(exc))
         raise HTTPException(status_code=500, detail="处理失败, 请稍后重试")
     finally:
         try:
