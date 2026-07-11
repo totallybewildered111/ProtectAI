@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ProtectAI 输出管理</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  font-family: -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  background: #f5f7fa; color: #1a1a2e; min-height: 100vh;
+}
+.header {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 20px 28px; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.06);
+}
+.header h1 { font-size: 22px; font-weight: 600; }
+.header .count {
+  font-size: 14px; color: #666; background: #e8ecf0;
+  padding: 6px 14px; border-radius: 16px;
+}
+.toolbar {
+  display: flex; gap: 10px; padding: 16px 28px; flex-wrap: wrap;
+}
+.btn {
+  border: none; padding: 8px 20px; border-radius: 8px;
+  font-size: 14px; cursor: pointer; transition: .2s; font-weight: 500;
+}
+.btn-primary { background: #4a9eff; color: #fff; }
+.btn-primary:hover { background: #3587e8; }
+.btn-secondary { background: #fff; color: #4a5568; border: 1px solid #d1d5db; }
+.btn-secondary:hover { background: #f3f4f6; }
+.btn-danger { background: #fff; color: #e53e3e; border: 1px solid #feb2b2; }
+.btn-danger:hover { background: #fff5f5; }
+.btn:disabled { opacity: .4; cursor: not-allowed; }
+.grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 16px; padding: 8px 28px 28px;
+}
+.card {
+  background: #fff; border: 2px solid #e5e7eb; border-radius: 10px;
+  padding: 12px; cursor: pointer; transition: .2s; position: relative;
+}
+.card:hover { border-color: #4a9eff; box-shadow: 0 4px 12px rgba(74,158,255,.12); }
+.card.selected { border-color: #4a9eff; background: #e8f1ff; }
+.card img {
+  width: 100%; height: 130px; object-fit: contain; border-radius: 6px;
+  background: #f9fafb;
+}
+.card .name {
+  font-size: 12px; color: #666; margin-top: 8px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.card .meta { font-size: 11px; color: #999; margin-top: 4px; }
+.empty { text-align: center; padding: 80px 20px; color: #999; font-size: 16px; }
+/* 查看弹窗 */
+.viewer-overlay {
+  display: none; position: fixed; inset: 0; z-index: 999;
+  background: rgba(0,0,0,.8); justify-content: center; align-items: center;
+}
+.viewer-overlay.show { display: flex; }
+.viewer-overlay img { max-width: 90vw; max-height: 90vh; border-radius: 8px; }
+.viewer-close {
+  position: absolute; top: 20px; right: 30px; color: #fff;
+  font-size: 28px; cursor: pointer; background: none; border: none;
+}
+/* token 输入 */
+.token-page {
+  display: flex; justify-content: center; align-items: center; min-height: 100vh;
+}
+.token-box {
+  background: #fff; padding: 40px; border-radius: 16px;
+  box-shadow: 0 4px 24px rgba(0,0,0,.08); text-align: center;
+}
+.token-box h2 { margin-bottom: 20px; font-size: 20px; }
+.token-box input {
+  width: 320px; padding: 10px 16px; border: 1px solid #d1d5db;
+  border-radius: 8px; font-size: 14px; outline: none;
+}
+.token-box input:focus { border-color: #4a9eff; }
+.token-box .btn { margin-top: 16px; }
+</style>
+</head>
+<body>
+
+<div id="tokenPage" class="token-page">
+  <div class="token-box">
+    <h2>管理访问验证</h2>
+    <p style="color:#999;margin-bottom:16px;font-size:13px">请输入管理令牌</p>
+    <input type="password" id="tokenInput" placeholder="Admin Token" autofocus>
+    <br>
+    <button class="btn btn-primary" onclick="checkToken()">验证</button>
+  </div>
+</div>
+
+<div id="mainPage" style="display:none">
+  <div class="header">
+    <h1>ProtectAI 输出图片管理</h1>
+    <span class="count" id="countLabel">0 张图片</span>
+  </div>
+  <div class="toolbar">
+    <button class="btn btn-secondary" onclick="loadList()">刷新</button>
+    <button class="btn btn-primary" id="viewBtn" disabled onclick="viewSelected()">查看</button>
+    <button class="btn btn-secondary" id="downloadBtn" disabled onclick="downloadSelected()">下载</button>
+    <button class="btn btn-danger" id="deleteBtn" disabled onclick="deleteSelected()">删除</button>
+    <button class="btn btn-danger" id="clearBtn" disabled onclick="clearAll()">清空全部</button>
+  </div>
+  <div class="grid" id="grid"></div>
+</div>
+
+<div class="viewer-overlay" id="viewer" onclick="closeViewer()">
+  <button class="viewer-close" onclick="closeViewer()">&times;</button>
+  <img id="viewerImg" src="">
+</div>
+
+<script>
+let adminToken = sessionStorage.getItem('admin_token') || '';
+let selectedFile = null;
+
+if (adminToken) {
+  showMain();
+} else {
+  document.getElementById('tokenInput').addEventListener('keydown', e => {
+    if (e.key === 'Enter') checkToken();
+  });
+}
+
+function checkToken() {
+  adminToken = document.getElementById('tokenInput').value.trim();
+  if (!adminToken) return;
+  sessionStorage.setItem('admin_token', adminToken);
+  showMain();
+}
+
+function showMain() {
+  document.getElementById('tokenPage').style.display = 'none';
+  document.getElementById('mainPage').style.display = 'block';
+  loadList();
+}
+
+function headers() {
+  return { 'X-Admin-Token': adminToken };
+}
+
+async function loadList() {
+  try {
+    const resp = await fetch('admin/api/files', { headers: headers() });
+    if (resp.status === 403) {
+      sessionStorage.removeItem('admin_token');
+      adminToken = '';
+      location.reload();
+      return;
+    }
+    const files = await resp.json();
+    const grid = document.getElementById('grid');
+    document.getElementById('countLabel').textContent = files.length + ' 张图片';
+    document.getElementById('clearBtn').disabled = files.length === 0;
+
+    if (files.length === 0) {
+      grid.innerHTML = '<div class="empty">outputs 目录为空</div>';
+    } else {
+      grid.innerHTML = files.map(f => `
+        <div class="card" data-name="${f.name}" onclick="selectFile(this, '${f.name}')">
+          <img src="admin/api/thumb/${f.name}?token=${encodeURIComponent(adminToken)}" loading="lazy">
+          <div class="name" title="${f.name}">${f.name}</div>
+          <div class="meta">${f.size_str} · ${f.modified}</div>
+        </div>
+      `).join('');
+    }
+    selectedFile = null;
+    updateButtons();
+  } catch (e) {
+    alert('加载失败: ' + e.message);
+  }
+}
+
+function selectFile(el, name) {
+  document.querySelectorAll('.card').forEach(c => c.classList.remove('selected'));
+  el.classList.add('selected');
+  selectedFile = name;
+  updateButtons();
+}
+
+function updateButtons() {
+  const has = !!selectedFile;
+  document.getElementById('viewBtn').disabled = !has;
+  document.getElementById('downloadBtn').disabled = !has;
+  document.getElementById('deleteBtn').disabled = !has;
+}
+
+function viewSelected() {
+  if (!selectedFile) return;
+  document.getElementById('viewerImg').src = 'admin/api/file/' + selectedFile + '?token=' + encodeURIComponent(adminToken);
+  document.getElementById('viewer').classList.add('show');
+}
+
+function closeViewer() {
+  document.getElementById('viewer').classList.remove('show');
+}
+
+function downloadSelected() {
+  if (!selectedFile) return;
+  const a = document.createElement('a');
+  a.href = 'admin/api/file/' + selectedFile + '?token=' + encodeURIComponent(adminToken);
+  a.download = selectedFile;
+  a.click();
+}
+
+async function deleteSelected() {
+  if (!selectedFile) return;
+  if (!confirm('确认删除 ' + selectedFile + ' ?')) return;
+  const resp = await fetch('admin/api/delete/' + selectedFile, {
+    method: 'DELETE', headers: headers()
+  });
+  if (resp.ok) {
+    loadList();
+  } else {
+    alert('删除失败');
+  }
+}
+
+async function clearAll() {
+  if (!confirm('确认删除全部图片? 此操作不可恢复!')) return;
+  const resp = await fetch('admin/api/clear', {
+    method: 'DELETE', headers: headers()
+  });
+  if (resp.ok) {
+    loadList();
+  } else {
+    alert('清空失败');
+  }
+}
+</script>
+</body>
+</html>

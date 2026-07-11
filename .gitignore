@@ -22,6 +22,7 @@ uploads/
 outputs/
 protectai-backend/uploads/
 protectai-backend/outputs/
+protectai-backend/logs/
 
 # Local Codex/app metadata
 .agents/

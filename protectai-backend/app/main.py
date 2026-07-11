@@ -8,8 +8,9 @@ import traceback
 from logging.handlers import RotatingFileHandler
 from uuid import uuid4
 
-from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse
+import secrets
+from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Request, Depends
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.templating import Jinja2Templates
 
 from app.image_processor import protect_image
@@ -118,7 +119,7 @@ def _safe_save_upload(file: UploadFile, suffix: str = "") -> str:
 
 
 def _check_image_size(image_path: str):
-    """检查图片像素尺寸, 防止 OOM"""
+    """检查图片像素尺寸, 超限自动缩放, 防止 OOM"""
     import cv2
     img = cv2.imread(image_path, cv2.IMREAD_COLOR)
     if img is None:
@@ -127,16 +128,22 @@ def _check_image_size(image_path: str):
     pixels = h * w
     logger.info(f"图片尺寸: {w}x{h} ({pixels/1e6:.1f}MP)")
 
+    need_resize = False
+    scale = 1.0
+
     if h > MAX_DIMENSION or w > MAX_DIMENSION:
-        raise HTTPException(
-            status_code=400,
-            detail=f"图片尺寸 {w}x{h} 超过限制 (单边最大 {MAX_DIMENSION}px)",
-        )
-    if pixels > MAX_IMAGE_PIXELS:
-        raise HTTPException(
-            status_code=400,
-            detail=f"图片像素数 {pixels/1e6:.1f}MP 超过限制 (最大 {MAX_IMAGE_PIXELS/1e6:.0f}MP)",
-        )
+        scale = min(MAX_DIMENSION / w, MAX_DIMENSION / h)
+        need_resize = True
+    if pixels * (scale ** 2) > MAX_IMAGE_PIXELS:
+        scale = min(scale, (MAX_IMAGE_PIXELS / pixels) ** 0.5)
+        need_resize = True
+
+    if need_resize:
+        new_w = max(1, int(w * scale))
+        new_h = max(1, int(h * scale))
+        logger.info(f"自动缩放: {w}x{h} -> {new_w}x{new_h}")
+        img = cv2.resize(img, (new_w, new_h), interpolation=cv2.INTER_AREA)
+
     return img
 
 
@@ -364,6 +371,106 @@ async def watermark_embed(request: Request, file: UploadFile = File(...), streng
             pass
         _cleanup_old_files(UPLOAD_DIR)
         _cleanup_old_files(OUTPUT_DIR)
+
+
+# ---------------------------------------------------------------------------
+# 管理后台 — 仅限服务器本地访问
+# ---------------------------------------------------------------------------
+
+ADMIN_TOKEN = os.environ.get("PROTECTAI_ADMIN_TOKEN", "protectai-admin-2026")
+
+
+def _verify_admin(request: Request):
+    """验证管理 token: 优先从 header, 其次从 query 参数 (方便浏览器直接访问页面)"""
+    token = request.headers.get("X-Admin-Token")
+    if not token:
+        token = request.query_params.get("token")
+    if not token or not secrets.compare_digest(token, ADMIN_TOKEN):
+        raise HTTPException(status_code=403, detail="禁止访问")
+    return True
+
+
+@app.get("/admin")
+def admin_page(request: Request, token: str = ""):
+    """管理页面入口 — 需要带 token 参数才能访问"""
+    if not token or not secrets.compare_digest(token, ADMIN_TOKEN):
+        raise HTTPException(status_code=403, detail="禁止访问")
+    return templates.TemplateResponse(name="admin.html", request=request)
+
+
+@app.get("/admin/api/files")
+def admin_list_files(_=Depends(_verify_admin)):
+    """列出 outputs 目录中的所有图片"""
+    if not os.path.exists(OUTPUT_DIR):
+        return []
+    exts = (".png", ".jpg", ".jpeg", ".webp")
+    files = []
+    for name in sorted(os.listdir(OUTPUT_DIR), reverse=True):
+        fp = os.path.join(OUTPUT_DIR, name)
+        if not os.path.isfile(fp) or not name.lower().endswith(exts):
+            continue
+        size = os.path.getsize(fp)
+        mtime = os.path.getmtime(fp)
+        size_str = f"{size/1024:.0f} KB" if size < 1024*1024 else f"{size/1024/1024:.1f} MB"
+        files.append({
+            "name": name,
+            "size": size,
+            "size_str": size_str,
+            "modified": time.strftime("%Y-%m-%d %H:%M", time.localtime(mtime)),
+        })
+    return files
+
+
+@app.get("/admin/api/thumb/{filename}")
+def admin_thumbnail(filename: str, _=Depends(_verify_admin)):
+    """返回缩略图"""
+    safe = os.path.basename(filename)
+    fp = os.path.join(OUTPUT_DIR, safe)
+    if not os.path.isfile(fp):
+        raise HTTPException(status_code=404, detail="文件不存在")
+    return FileResponse(fp, media_type="image/jpeg")
+
+
+@app.get("/admin/api/file/{filename}")
+def admin_download_file(filename: str, _=Depends(_verify_admin)):
+    """下载或查看原图"""
+    safe = os.path.basename(filename)
+    fp = os.path.join(OUTPUT_DIR, safe)
+    if not os.path.isfile(fp):
+        raise HTTPException(status_code=404, detail="文件不存在")
+    return FileResponse(fp, filename=safe)
+
+
+@app.delete("/admin/api/delete/{filename}")
+def admin_delete_file(filename: str, _=Depends(_verify_admin)):
+    """删除单个文件"""
+    safe = os.path.basename(filename)
+    fp = os.path.join(OUTPUT_DIR, safe)
+    if not os.path.isfile(fp):
+        raise HTTPException(status_code=404, detail="文件不存在")
+    try:
+        os.remove(fp)
+        logger.info(f"[admin] 删除文件: {safe}")
+        return {"ok": True, "deleted": safe}
+    except OSError as e:
+        raise HTTPException(status_code=500, detail=f"删除失败: {e}")
+
+
+@app.delete("/admin/api/clear")
+def admin_clear_all(_=Depends(_verify_admin)):
+    """清空 outputs 目录中的所有图片"""
+    exts = (".png", ".jpg", ".jpeg", ".webp")
+    deleted = 0
+    if os.path.exists(OUTPUT_DIR):
+        for name in os.listdir(OUTPUT_DIR):
+            if name.lower().endswith(exts):
+                try:
+                    os.remove(os.path.join(OUTPUT_DIR, name))
+                    deleted += 1
+                except OSError:
+                    pass
+    logger.info(f"[admin] 批量清空: 删除 {deleted} 个文件")
+    return {"ok": True, "deleted": deleted}
 
 
 @app.post("/watermark/extract")
