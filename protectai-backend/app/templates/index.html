@@ -131,6 +131,78 @@
             gap: 12px;
         }
 
+        .version-button {
+            border: 1px solid var(--line);
+            border-radius: 8px;
+            padding: 8px 11px;
+            background: var(--panel-solid);
+            color: var(--muted);
+            cursor: pointer;
+            font: inherit;
+            font-size: 12px;
+        }
+
+        .version-button:hover {
+            border-color: var(--cyan);
+            color: var(--cyan);
+        }
+
+        .update-overlay {
+            display: none;
+            position: fixed;
+            inset: 0;
+            z-index: 10020;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+            background: rgba(15, 23, 42, .42);
+            backdrop-filter: blur(4px);
+        }
+
+        .update-overlay.show { display: flex; }
+
+        .update-dialog {
+            width: min(480px, 100%);
+            max-height: min(620px, calc(100vh - 40px));
+            overflow: auto;
+            border: 1px solid var(--line);
+            border-radius: 8px;
+            background: var(--panel-solid);
+            box-shadow: 0 22px 70px rgba(0, 0, 0, .25);
+        }
+
+        .update-head {
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 20px;
+            padding: 22px 22px 16px;
+            border-bottom: 1px solid var(--line);
+        }
+
+        .update-head h2 { margin: 0 0 5px; font-size: 20px; }
+        .update-version { color: var(--cyan); font-size: 13px; font-weight: 700; }
+
+        .update-close {
+            width: 34px;
+            height: 34px;
+            border: 1px solid var(--line);
+            border-radius: 8px;
+            background: transparent;
+            color: var(--muted);
+            cursor: pointer;
+            font-size: 22px;
+            line-height: 1;
+        }
+
+        .update-close:hover { border-color: var(--cyan); color: var(--cyan); }
+
+        .update-body { padding: 18px 22px 22px; }
+        .update-body h3 { margin: 0 0 12px; font-size: 14px; }
+        .update-list { margin: 0; padding-left: 20px; color: var(--muted); }
+        .update-list li { margin: 0 0 9px; line-height: 1.55; }
+        .update-meta { margin-top: 16px; color: var(--muted); font-size: 12px; }
+
         .tag {
             border: 1px solid var(--line);
             border-radius: 999px;
@@ -899,6 +971,7 @@
             </div>
             <div class="header-right">
                 <div class="tag">TRAE AI 创造力大赛 Demo</div>
+                <button class="version-button" id="versionButton" type="button" title="查看版本更新"></button>
                 <button class="theme-toggle" id="themeToggle" title="切换主题">
                     <span id="themeIcon">☀️</span>
                     <span id="themeLabel">浅色</span>
@@ -1035,7 +1108,39 @@
         </div>
     </div>
 
+    <div class="update-overlay" id="updateOverlay" role="dialog" aria-modal="true" aria-labelledby="updateTitle">
+        <div class="update-dialog">
+            <div class="update-head">
+                <div>
+                    <h2 id="updateTitle">版本更新</h2>
+                    <div class="update-version" id="updateVersion"></div>
+                </div>
+                <button class="update-close" id="updateClose" type="button" aria-label="关闭版本更新">&times;</button>
+            </div>
+            <div class="update-body">
+                <h3>本次更新</h3>
+                <ul class="update-list" id="updateList"></ul>
+                <div class="update-meta" id="updateMeta"></div>
+            </div>
+        </div>
+    </div>
+
     <script>
+        // 每次发布时同步更新此处，并创建同名 GitHub tag / Release。
+        const APP_RELEASE = {
+            version: "v0.4.0-dev",
+            date: "2026-07-11",
+            githubRef: "v0.4.0-dev",
+            changes: [
+                "新增多图片批量上传、逐张处理状态与批量下载。",
+                "新增中央处理窗口、动态进度、已用时间和预计剩余时间。",
+                "新增手动中断功能，并为失败任务显示详细原因与处理建议。",
+                "恢复轻度、标准、强保护三档可解释保护效果评分。",
+                "修复新批次上传及清空列表后旧结果预览未清除的问题。",
+                "新增输出图片管理后台、Qt 输出管理工具和运行日志。"
+            ]
+        };
+
         const imageInput = document.getElementById("imageInput");
         const uploadZone = document.getElementById("uploadZone");
         const uploadTitle = document.getElementById("uploadTitle");
@@ -1059,6 +1164,12 @@
         const themeToggle = document.getElementById("themeToggle");
         const themeIcon = document.getElementById("themeIcon");
         const themeLabel = document.getElementById("themeLabel");
+        const versionButton = document.getElementById("versionButton");
+        const updateOverlay = document.getElementById("updateOverlay");
+        const updateClose = document.getElementById("updateClose");
+        const updateVersion = document.getElementById("updateVersion");
+        const updateList = document.getElementById("updateList");
+        const updateMeta = document.getElementById("updateMeta");
 
         let files = [];
         let results = [];
@@ -1088,6 +1199,45 @@
             crop: "裁剪测试模拟用户截取图片局部。角落水印可能被裁掉，因此标准/强保护模式会使用斜向重复水印来提高局部保留概率。",
             screenshot: "截图模拟测试模拟屏幕截取、重采样和再次保存。可见水印通常能保留，频域水印会衰减，但压缩适配层可提升发布后的稳定性。"
         };
+
+        function openUpdateDialog() {
+            updateOverlay.classList.add("show");
+            document.body.style.overflow = "hidden";
+            updateClose.focus();
+        }
+
+        function closeUpdateDialog() {
+            updateOverlay.classList.remove("show");
+            document.body.style.overflow = "";
+            localStorage.setItem("protectai-seen-release", APP_RELEASE.version);
+            versionButton.focus();
+        }
+
+        function initReleaseDialog() {
+            versionButton.textContent = APP_RELEASE.version;
+            updateVersion.textContent = APP_RELEASE.version;
+            updateMeta.textContent = `更新日期：${APP_RELEASE.date} · GitHub：${APP_RELEASE.githubRef}`;
+            APP_RELEASE.changes.forEach(change => {
+                const item = document.createElement("li");
+                item.textContent = change;
+                updateList.appendChild(item);
+            });
+
+            versionButton.addEventListener("click", openUpdateDialog);
+            updateClose.addEventListener("click", closeUpdateDialog);
+            updateOverlay.addEventListener("click", event => {
+                if (event.target === updateOverlay) closeUpdateDialog();
+            });
+            document.addEventListener("keydown", event => {
+                if (event.key === "Escape" && updateOverlay.classList.contains("show")) {
+                    closeUpdateDialog();
+                }
+            });
+
+            if (localStorage.getItem("protectai-seen-release") !== APP_RELEASE.version) {
+                setTimeout(openUpdateDialog, 350);
+            }
+        }
 
         function updateScoreProfile(strength) {
             const p = scoreProfiles[strength];
@@ -1200,6 +1350,7 @@
         });
 
         initTheme();
+        initReleaseDialog();
 
         function renderFileList() {
             if (files.length === 0) {
