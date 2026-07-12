@@ -38,3 +38,6 @@ Thumbs.db
 _*.py
 _*/
 _remote_tmp/
+
+# Confidential project overview document - DO NOT COMMIT!
+PROJECT_OVERVIEW.md
