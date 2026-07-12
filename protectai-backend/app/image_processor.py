@@ -1,8 +1,14 @@
 import hashlib
+import logging
 import os
+import time
 
 import cv2
 import numpy as np
+
+from app.core.quality import evaluate as evaluate_quality
+
+logger = logging.getLogger("protectai.processor")
 
 
 OUTPUT_DIR = "outputs"
@@ -55,23 +61,42 @@ def protect_image(
     2. DCT-domain invisible watermark on Y channel
     3. visible copyright marks
     4. JPEG quality 85 compression adaptation
+
+    返回:
+        dict: {"output_path": str, "quality": {"psnr": float, "ssim": float}}
     """
     config = STRENGTH_CONFIG.get(strength, STRENGTH_CONFIG["standard"])
     image = cv2.imread(image_path, cv2.IMREAD_COLOR)
     if image is None:
         raise ValueError("无法读取上传的图片，请确认文件格式正确。")
 
+    h, w = image.shape[:2]
+    logger.info(f"开始处理: {w}x{h}, strength={strength}")
+
+    t0 = time.time()
     protected = _apply_content_adaptive_perturbation(image, config, copyright_text, user_id)
+    logger.info(f"  扰动层完成: {time.time()-t0:.2f}s")
+
     protected = _embed_dct_watermark(protected, config, copyright_text, user_id)
+    logger.info(f"  DCT水印层完成: {time.time()-t0:.2f}s")
+
     protected = _apply_visible_copyright_layer(protected, config, copyright_text)
+    logger.info(f"  可见版权层完成: {time.time()-t0:.2f}s")
+
     protected = _simulate_jpeg_publish_pipeline(protected, quality=85)
+    logger.info(f"  压缩适配完成: {time.time()-t0:.2f}s")
 
     os.makedirs(output_dir, exist_ok=True)
     filename = os.path.splitext(os.path.basename(image_path))[0]
     output_path = os.path.abspath(os.path.join(output_dir, f"protected_{strength}_{filename}.png"))
     if not cv2.imwrite(output_path, protected):
         raise ValueError("保护图保存失败，请检查输出目录权限。")
-    return output_path
+
+    logger.info(f"  保存完成: {output_path} ({os.path.getsize(output_path)/1024:.0f} KB)")
+
+    # 计算客观质量指标 (基于保护后与原图的差异)
+    quality = evaluate_quality(image, protected)
+    return {"output_path": output_path, "quality": quality}
 
 
 def _apply_content_adaptive_perturbation(image, config, copyright_text, user_id):

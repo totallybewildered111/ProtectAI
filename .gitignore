@@ -22,6 +22,7 @@ uploads/
 outputs/
 protectai-backend/uploads/
 protectai-backend/outputs/
+protectai-backend/logs/
 
 # Local Codex/app metadata
 .agents/
@@ -32,3 +33,8 @@ protectai-backend/outputs/
 Thumbs.db
 .idea/
 .vscode/
+
+# Temporary scripts and directories
+_*.py
+_*/
+_remote_tmp/

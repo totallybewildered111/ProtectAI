@@ -44,33 +44,9 @@ STRENGTH_LABELS = {
     "strong": "强保护",
 }
 
-SCORE_PROFILES = {
-    "light": {
-        "score": "58 / 100",
-        "visible": "较低",
-        "dct": "较低",
-        "compression": "中",
-        "visual": "很低",
-    },
-    "standard": {
-        "score": "72 / 100",
-        "visible": "中",
-        "dct": "中",
-        "compression": "较高",
-        "visual": "低",
-    },
-    "strong": {
-        "score": "86 / 100",
-        "visible": "高",
-        "dct": "较高",
-        "compression": "高",
-        "visual": "中",
-    },
-}
-
 
 class ProtectionWorker(QThread):
-    finished = Signal(str)
+    finished = Signal(str, dict)
     failed = Signal(str)
 
     def __init__(self, input_path, strength, output_dir):
@@ -81,8 +57,8 @@ class ProtectionWorker(QThread):
 
     def run(self):
         try:
-            output_path = protect_image(self.input_path, strength=self.strength, output_dir=self.output_dir)
-            self.finished.emit(os.path.abspath(output_path))
+            result = protect_image(self.input_path, strength=self.strength, output_dir=self.output_dir)
+            self.finished.emit(os.path.abspath(result["output_path"]), result["quality"])
         except Exception as exc:
             self.failed.emit(str(exc))
 
@@ -133,26 +109,25 @@ class ImagePreview(QFrame):
 class ScoreCard(QFrame):
     def __init__(self):
         super().__init__()
-        self.score = QLabel("72 / 100")
-        self.score.setObjectName("scoreValue")
-        self.visible = QLabel("中")
-        self.dct = QLabel("中")
-        self.compression = QLabel("较高")
-        self.visual = QLabel("低")
+        self.strength_label = QLabel("标准")
+        self.strength_label.setObjectName("scoreValue")
 
         header = QHBoxLayout()
-        title = QLabel("保护强度评分")
+        title = QLabel("质量评估")
         title.setObjectName("sectionTitle")
         header.addWidget(title)
         header.addStretch(1)
-        header.addWidget(self.score)
+        header.addWidget(self.strength_label)
+
+        self.psnr = QLabel("—")
+        self.ssim = QLabel("—")
+        self.visual = QLabel("—")
 
         grid = QGridLayout()
         grid.setSpacing(10)
-        grid.addWidget(self._metric("可见保护", self.visible), 0, 0)
-        grid.addWidget(self._metric("频域水印", self.dct), 0, 1)
-        grid.addWidget(self._metric("压缩后保留", self.compression), 1, 0)
-        grid.addWidget(self._metric("观感影响", self.visual), 1, 1)
+        grid.addWidget(self._metric("PSNR (dB)", self.psnr), 0, 0)
+        grid.addWidget(self._metric("SSIM", self.ssim), 0, 1)
+        grid.addWidget(self._metric("观感影响", self.visual), 1, 0, 1, 2)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(16, 16, 16, 16)
@@ -161,12 +136,23 @@ class ScoreCard(QFrame):
         layout.addLayout(grid)
 
     def update_strength(self, strength):
-        profile = SCORE_PROFILES[strength]
-        self.score.setText(profile["score"])
-        self.visible.setText(profile["visible"])
-        self.dct.setText(profile["dct"])
-        self.compression.setText(profile["compression"])
-        self.visual.setText(profile["visual"])
+        self.strength_label.setText(STRENGTH_LABELS.get(strength, "标准"))
+
+    def update_quality(self, quality):
+        """生成保护图后, 显示真实 PSNR/SSIM 和基于 SSIM 的观感等级"""
+        self.psnr.setText(str(quality["psnr"]))
+        self.ssim.setText(str(quality["ssim"]))
+        self.visual.setText(self._visual_grade(quality["ssim"]))
+
+    @staticmethod
+    def _visual_grade(ssim_value):
+        if ssim_value >= 0.95:
+            return "优秀 · 几乎无差异"
+        if ssim_value >= 0.90:
+            return "良好 · 轻微可见"
+        if ssim_value >= 0.80:
+            return "可接受 · 部分可见"
+        return "明显失真"
 
     def _metric(self, title, value_label):
         box = QFrame()
@@ -408,9 +394,10 @@ class ProtectAIDesktop(QMainWindow):
         shutil.copy2(self.output_path, path)
         self.status.setText(f"已保存：{path}")
 
-    def _on_finished(self, output_path):
+    def _on_finished(self, output_path, quality):
         self.output_path = output_path
         self.protected_preview.set_image(output_path)
+        self.score_card.update_quality(quality)
         self.generate_btn.setEnabled(True)
         self.save_btn.setEnabled(True)
         self.status.setText("保护图已生成，可保存到本地")

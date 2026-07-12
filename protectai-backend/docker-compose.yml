@@ -1,0 +1,13 @@
+services:
+  protectai:
+    build: .
+    container_name: protectai
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ./uploads:/app/uploads
+      - ./outputs:/app/outputs
+    environment:
+      - TZ=Asia/Shanghai
+    mem_limit: 512m
