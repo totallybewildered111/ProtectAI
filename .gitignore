@@ -33,3 +33,8 @@ protectai-backend/logs/
 Thumbs.db
 .idea/
 .vscode/
+
+# Temporary scripts and directories
+_*.py
+_*/
+_remote_tmp/
